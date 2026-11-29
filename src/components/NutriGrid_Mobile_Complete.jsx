@@ -2193,7 +2193,7 @@ const HomeScreen = ({
                 >
                   <Icon size={22} strokeWidth={2.2} className="min-[520px]:h-8 min-[520px]:w-8 min-[768px]:h-12 min-[768px]:w-12" aria-hidden="true" />
                 </span>
-                <span className="relative z-10 ml-10 flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-1 pb-3 text-center min-[520px]:ml-14 min-[768px]:absolute min-[768px]:inset-0 min-[768px]:ml-0 min-[768px]:w-full min-[768px]:flex-none min-[768px]:px-2">
+                <span className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-2 pl-10 pb-3 text-center min-[520px]:pl-14 min-[768px]:gap-4 min-[768px]:pl-2">
                   <span className="flex min-h-6 w-full items-center justify-center text-[10px] font-semibold leading-tight text-gray-700 min-[520px]:text-base min-[768px]:text-2xl">{label}</span>
                   <span className="block w-full text-xl font-bold leading-none text-gray-900 min-[520px]:text-3xl min-[768px]:text-5xl">{value}</span>
                   {subtitle && (
