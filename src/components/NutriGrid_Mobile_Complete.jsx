@@ -2170,7 +2170,7 @@ const HomeScreen = ({
           <h2 id="pwa-overview-heading" className="px-0.5 text-base font-bold" style={{ color: NUTRI_GRID_THEME.text }}>
             Overview
           </h2>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 min-[768px]:gap-6">
             {[
               { label: 'Total Households', value: residentRecords.length, icon: Users, color: '#7048E8', background: '#F1EDFF', trend: overviewTrends.households },
               { label: 'Pregnant Women', value: pregnantWomenCount, icon: Heart, color: '#D94E9F', background: '#FFF0F7', trend: overviewTrends.pregnant },
@@ -2179,31 +2179,31 @@ const HomeScreen = ({
             ].map(({ label, value, subtitle, icon: Icon, color, background, trend }) => (
               <div
                 key={label}
-                className="relative flex min-h-[124px] min-w-0 items-center overflow-hidden rounded-2xl border border-black/5 px-2 py-2 shadow-sm min-[520px]:min-h-[156px] min-[520px]:px-3"
+                className="relative flex min-h-[124px] min-w-0 items-center overflow-hidden rounded-2xl border border-black/5 px-2 py-2 shadow-sm min-[520px]:min-h-[156px] min-[520px]:px-3 min-[768px]:min-h-[216px] min-[768px]:rounded-[28px] min-[768px]:px-6"
                 style={{ background: `linear-gradient(135deg, #FFFFFF 0%, ${background} 100%)` }}
               >
                 <span
-                  className="absolute bottom-0 right-0 h-12 w-20 rounded-tl-[2.5rem] opacity-20 min-[520px]:h-16 min-[520px]:w-24"
+                  className="absolute bottom-0 right-0 h-12 w-20 rounded-tl-[2.5rem] opacity-20 min-[520px]:h-16 min-[520px]:w-24 min-[768px]:h-24 min-[768px]:w-32"
                   style={{ backgroundColor: color }}
                   aria-hidden="true"
                 />
                 <span
-                  className="absolute left-2.5 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-white shadow-sm min-[520px]:left-3 min-[520px]:h-14 min-[520px]:w-14"
+                  className="absolute left-2.5 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-white shadow-sm min-[520px]:left-3 min-[520px]:h-14 min-[520px]:w-14 min-[768px]:left-5 min-[768px]:h-24 min-[768px]:w-24"
                   style={{ background: `linear-gradient(145deg, ${color} 0%, ${color}CC 100%)` }}
                 >
-                  <Icon size={22} strokeWidth={2.2} className="min-[520px]:h-8 min-[520px]:w-8" aria-hidden="true" />
+                  <Icon size={22} strokeWidth={2.2} className="min-[520px]:h-8 min-[520px]:w-8 min-[768px]:h-12 min-[768px]:w-12" aria-hidden="true" />
                 </span>
-                <span className="relative z-10 ml-10 flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-1 pb-3 text-center min-[520px]:ml-14">
-                  <span className="flex min-h-6 w-full items-center justify-center text-[10px] font-semibold leading-tight text-gray-700 min-[520px]:text-base">{label}</span>
-                  <span className="block w-full text-xl font-bold leading-none text-gray-900 min-[520px]:text-3xl">{value}</span>
+                <span className="relative z-10 ml-10 flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-1 pb-3 text-center min-[520px]:ml-14 min-[768px]:ml-28">
+                  <span className="flex min-h-6 w-full items-center justify-center text-[10px] font-semibold leading-tight text-gray-700 min-[520px]:text-base min-[768px]:text-2xl">{label}</span>
+                  <span className="block w-full text-xl font-bold leading-none text-gray-900 min-[520px]:text-3xl min-[768px]:text-5xl">{value}</span>
                   {subtitle && (
                     <span className="block text-[9px] leading-tight text-gray-500">{subtitle}</span>
                   )}
                 </span>
-                <span title={trend.description} aria-label={trend.description} className={`absolute bottom-1 right-2 z-10 inline-flex items-center gap-0.5 text-[8px] font-bold min-[520px]:bottom-2 min-[520px]:right-3 min-[520px]:text-sm ${trend.isPositive ? 'text-green-600' : 'text-red-600'}`}>
+                <span title={trend.description} aria-label={trend.description} className={`absolute bottom-1 right-2 z-10 inline-flex items-center gap-0.5 text-[8px] font-bold min-[520px]:bottom-2 min-[520px]:right-3 min-[520px]:text-sm min-[768px]:bottom-3 min-[768px]:right-5 min-[768px]:text-2xl ${trend.isPositive ? 'text-green-600' : 'text-red-600'}`}>
                   {trend.isPositive
-                    ? <TrendingUp size={10} strokeWidth={2.5} aria-hidden="true" />
-                    : <TrendingDown size={10} strokeWidth={2.5} aria-hidden="true" />}
+                    ? <TrendingUp size={10} strokeWidth={2.5} className="min-[768px]:h-5 min-[768px]:w-5" aria-hidden="true" />
+                    : <TrendingDown size={10} strokeWidth={2.5} className="min-[768px]:h-5 min-[768px]:w-5" aria-hidden="true" />}
                   {trend.label}
                 </span>
               </div>
