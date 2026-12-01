@@ -14,6 +14,8 @@ import {
   CheckCircle,
   Bell,
   UserCircle,
+  User,
+  LogOut,
   Baby,
   Heart,
   Users,
@@ -54,8 +56,10 @@ import {
 import {
   checkSessionTimeout,
   clearSessionTimeout,
+  PWA_SESSION_IDLE_TIMEOUT_MS,
   recordSessionActivity,
   restoreSessionTimeout,
+  SESSION_IDLE_TIMEOUT_MS,
   startSessionTimeout,
 } from '../utils/sessionTimeout';
 import {
@@ -90,6 +94,7 @@ import {
   getRecordCategoryLabel,
   updateDuplicateRecord,
 } from '../utils/recordDuplicates';
+import { sanitizePersonName } from '../utils/personName';
 import {
   recordInformationCreate,
   recordInformationDelete,
@@ -114,6 +119,7 @@ import {
   MonthlyNatalityForm,
   compressPhoto,
 } from './CategorySpecificForms';
+import FormFieldProgression from './FormFieldProgression';
 
 /**
  * NUTRIGRID - MOBILE APP WITH AUTHENTICATION
@@ -296,9 +302,16 @@ const fieldHeaderStyle = {
   color: NUTRI_GRID_THEME.text,
 };
 
-function getSessionTimeoutMessage(reason) {
+function getSessionIdleTimeoutMs(role) {
+  return String(role || '').toLowerCase() === 'admin'
+    ? SESSION_IDLE_TIMEOUT_MS
+    : PWA_SESSION_IDLE_TIMEOUT_MS;
+}
+
+function getSessionTimeoutMessage(reason, idleTimeoutMs = PWA_SESSION_IDLE_TIMEOUT_MS) {
   if (reason === 'idle') {
-    return 'You were signed out after 15 minutes of inactivity. Please sign in again.';
+    const minutes = Math.round(idleTimeoutMs / 60000);
+    return `You were signed out after ${minutes} minutes of inactivity. Please sign in again.`;
   }
   if (reason === 'absolute') {
     return 'You were signed out after 8 hours. Please sign in again.';
@@ -1568,6 +1581,7 @@ const HomeScreen = ({
   NUTRI_GRID_THEME,
   MOBILE,
   setActiveView,
+  onLogout,
   handleCategoryFormSubmit,
   closeCategoryForm,
   currentLocation,
@@ -1587,6 +1601,7 @@ const HomeScreen = ({
   onClearSyncNotification,
 }) => {
   const [readNotificationIds, setReadNotificationIds] = useState(getReadNotificationIds);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const userCategoryRecords = DASHBOARD_CATEGORIES.map((category) => ({
     ...category,
     records: getUserRecords(storageKeyForCategory(category.id), currentUserId),
@@ -2138,15 +2153,57 @@ const HomeScreen = ({
               type="button"
               onClick={() => {
                 setShowNotifications(false);
-                setActiveView('profile');
+                setShowProfileMenu((isOpen) => !isOpen);
               }}
               className="p-2.5 rounded-full bg-white/50 hover:bg-white/70 transition"
               style={{ color: NUTRI_GRID_THEME.text }}
-              aria-label="Open profile"
-              title="Profile"
+              aria-label="Open profile menu"
+              aria-haspopup="menu"
+              aria-expanded={showProfileMenu}
+              title="Profile menu"
             >
               <UserCircle size={20} />
             </button>
+            {showProfileMenu && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileMenu(false)}
+                  className="fixed inset-0 z-40 cursor-default bg-transparent"
+                  aria-label="Close profile menu"
+                />
+                <div
+                  role="menu"
+                  aria-label="Profile menu"
+                  className="absolute right-0 top-12 z-50 w-48 overflow-hidden rounded-2xl border border-gray-100 bg-white p-2 text-gray-800 shadow-xl"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      setActiveView('profile');
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold uppercase hover:bg-gray-100"
+                  >
+                    <User size={17} aria-hidden="true" />
+                    Profile
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      onLogout();
+                    }}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold uppercase text-red-700 hover:bg-red-50"
+                  >
+                    <LogOut size={17} aria-hidden="true" />
+                    Sign out
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -2170,7 +2227,7 @@ const HomeScreen = ({
           <h2 id="pwa-overview-heading" className="px-0.5 text-base font-bold" style={{ color: NUTRI_GRID_THEME.text }}>
             Overview
           </h2>
-          <div className="grid grid-cols-2 gap-2 min-[768px]:gap-6">
+          <div className="grid grid-cols-2 gap-2 min-[520px]:gap-4">
             {[
               { label: 'Total Households', value: residentRecords.length, icon: Users, color: '#7048E8', background: '#F1EDFF', trend: overviewTrends.households },
               { label: 'Pregnant Women', value: pregnantWomenCount, icon: Heart, color: '#D94E9F', background: '#FFF0F7', trend: overviewTrends.pregnant },
@@ -2179,31 +2236,31 @@ const HomeScreen = ({
             ].map(({ label, value, subtitle, icon: Icon, color, background, trend }) => (
               <div
                 key={label}
-                className="relative flex min-h-[124px] min-w-0 items-center overflow-hidden rounded-2xl border border-black/5 px-2 py-2 shadow-sm min-[520px]:min-h-[156px] min-[520px]:px-3 min-[768px]:min-h-[216px] min-[768px]:rounded-[28px] min-[768px]:px-6"
+                className="relative aspect-[2.34/1] min-h-[80px] min-w-0 overflow-hidden rounded-2xl border border-black/5 shadow-sm [container-type:inline-size] min-[768px]:rounded-[22px]"
                 style={{ background: `linear-gradient(135deg, #FFFFFF 0%, ${background} 100%)` }}
               >
                 <span
-                  className="absolute bottom-0 right-0 h-12 w-20 rounded-tl-[2.5rem] opacity-20 min-[520px]:h-16 min-[520px]:w-24 min-[768px]:h-24 min-[768px]:w-32"
+                  className="absolute bottom-0 right-0 h-[14cqw] w-[25cqw] rounded-tl-[2.5rem] opacity-20"
                   style={{ backgroundColor: color }}
                   aria-hidden="true"
                 />
                 <span
-                  className="absolute left-2.5 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-white shadow-sm min-[520px]:left-3 min-[520px]:h-14 min-[520px]:w-14 min-[768px]:left-5 min-[768px]:h-24 min-[768px]:w-24"
+                  className="absolute left-[4.5cqw] top-1/2 z-20 grid h-[19cqw] w-[19cqw] -translate-y-1/2 place-items-center rounded-full text-white shadow-sm"
                   style={{ background: `linear-gradient(145deg, ${color} 0%, ${color}CC 100%)` }}
                 >
-                  <Icon size={22} strokeWidth={2.2} className="min-[520px]:h-8 min-[520px]:w-8 min-[768px]:h-12 min-[768px]:w-12" aria-hidden="true" />
+                  <Icon size={24} strokeWidth={2.2} className="h-[10cqw] w-[10cqw]" aria-hidden="true" />
                 </span>
-                <span className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-2 pl-10 pb-3 text-center min-[520px]:pl-14 min-[768px]:gap-4 min-[768px]:pl-2">
-                  <span className="flex min-h-6 w-full items-center justify-center text-[10px] font-semibold leading-tight text-gray-700 min-[520px]:text-base min-[768px]:text-2xl">{label}</span>
-                  <span className="block w-full text-xl font-bold leading-none text-gray-900 min-[520px]:text-3xl min-[768px]:text-5xl">{value}</span>
+                <span className="absolute inset-0 z-10 flex flex-col items-center justify-start gap-[4cqw] pt-[11cqw] text-center">
+                  <span className="flex min-h-[5.5cqw] w-full items-center justify-center text-[5.5cqw] font-semibold leading-tight text-gray-700">{label}</span>
+                  <span className="block w-full text-[11cqw] font-bold leading-none text-gray-900">{value}</span>
                   {subtitle && (
-                    <span className="block text-[9px] leading-tight text-gray-500">{subtitle}</span>
+                    <span className="block text-[3cqw] leading-tight text-gray-500">{subtitle}</span>
                   )}
                 </span>
-                <span title={trend.description} aria-label={trend.description} className={`absolute bottom-1 right-2 z-10 inline-flex items-center gap-0.5 text-[8px] font-bold min-[520px]:bottom-2 min-[520px]:right-3 min-[520px]:text-sm min-[768px]:bottom-3 min-[768px]:right-5 min-[768px]:text-2xl ${trend.isPositive ? 'text-green-600' : 'text-red-600'}`}>
+                <span title={trend.description} aria-label={trend.description} className={`absolute bottom-[3cqw] right-[4cqw] z-10 inline-flex items-center gap-[1cqw] text-[4cqw] font-bold ${trend.isPositive ? 'text-green-600' : 'text-red-600'}`}>
                   {trend.isPositive
-                    ? <TrendingUp size={10} strokeWidth={2.5} className="min-[768px]:h-5 min-[768px]:w-5" aria-hidden="true" />
-                    : <TrendingDown size={10} strokeWidth={2.5} className="min-[768px]:h-5 min-[768px]:w-5" aria-hidden="true" />}
+                    ? <TrendingUp size={10} strokeWidth={2.5} className="h-[5cqw] w-[5cqw]" aria-hidden="true" />
+                    : <TrendingDown size={10} strokeWidth={2.5} className="h-[5cqw] w-[5cqw]" aria-hidden="true" />}
                   {trend.label}
                 </span>
               </div>
@@ -2212,7 +2269,9 @@ const HomeScreen = ({
 
           <div className="grid grid-cols-2 gap-2">
             <section className="min-w-0 rounded-xl border border-[#E8DCEF] bg-white p-2.5 shadow-sm" aria-labelledby="household-status-heading">
-              <h3 id="household-status-heading" className="mb-2 truncate text-[11px] font-bold text-gray-800">Household Status</h3>
+              <div className="mb-2 flex min-h-7 items-center">
+                <h3 id="household-status-heading" className="truncate text-[10px] font-bold leading-tight text-gray-800">Household Status</h3>
+              </div>
               <div className="flex items-center justify-center gap-2">
                 <div
                   className="relative h-[76px] w-[76px] shrink-0 rounded-full"
@@ -2241,8 +2300,8 @@ const HomeScreen = ({
             </section>
 
             <section className="min-w-0 rounded-xl border border-[#E8DCEF] bg-white p-2.5 shadow-sm" aria-labelledby="purok-households-heading">
-              <div className="mb-2 flex min-w-0 items-center justify-between gap-1">
-                <h3 id="purok-households-heading" className="min-w-0 flex-1 text-[9px] font-bold leading-tight text-gray-800">Top 10 Puroks</h3>
+              <div className="mb-2 flex min-h-7 min-w-0 items-center justify-between gap-1">
+                <h3 id="purok-households-heading" className="min-w-0 flex-1 text-[10px] font-bold leading-tight text-gray-800">Top 10 Puroks</h3>
                 <div className="relative shrink-0" ref={sharedPurokPickerRef}>
                   <button
                     type="button"
@@ -2504,6 +2563,7 @@ const HomeScreen = ({
                   userName={userName}
                   initialData={editingRecord}
                   assignedPurok={assignedPurok}
+                  residentSuggestions={residentRecords}
                 />
               )}
               {selectedCategory === 'infantfeeding' && (
@@ -2558,7 +2618,7 @@ const HomeScreen = ({
   );
 };
 
-const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onLogout, onDeleteAccount }) => {
+const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccount }) => {
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [age, setAge] = useState(user?.age == null ? '' : String(user.age));
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -2663,13 +2723,6 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onLogout, onDe
         <section className="rounded-2xl border border-red-100 bg-white p-5 shadow-sm">
           <h2 className="mb-4 text-base font-bold text-red-700">⚠️ Danger Zone</h2>
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full rounded-xl border-2 border-red-300 bg-white px-4 py-3 font-bold text-red-700 hover:bg-red-50"
-            >
-              Log Out
-            </button>
             <button
               type="button"
               onClick={() => {
@@ -2856,45 +2909,6 @@ const NutriGridMobile = () => {
   }, [syncNotification]);
 
   useEffect(() => {
-    if (
-      !isAuthenticated ||
-      !currentUser?.id ||
-      (!showCategoryForm && activeView !== 'visit') ||
-      !navigator.onLine
-    ) {
-      return undefined;
-    }
-
-    let active = true;
-    const userId = currentUser.id;
-    void supabase
-      .from('profiles')
-      .select('assigned_purok')
-      .eq('id', userId)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) throw new Error(error.message);
-        if (!data) throw new Error('The account profile was not returned.');
-        if (active) {
-          setCurrentUser((user) => (
-            user?.id === userId
-              ? { ...user, assignedPurok: data.assigned_purok || '' }
-              : user
-          ));
-        }
-      })
-      .catch((error) => {
-        if (!active) return;
-        console.error('Could not refresh the assigned Purok:', error);
-        showSyncNotification(`Could not refresh your assigned Purok: ${error.message}`, { isError: true });
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeView, currentUser?.id, isAuthenticated, showCategoryForm]);
-
-  useEffect(() => {
     if (!isAuthenticated || !currentUser?.id || !PWA_PERSISTED_VIEWS.has(activeView)) return;
     try {
       sessionStorage.setItem(
@@ -2939,14 +2953,15 @@ const NutriGridMobile = () => {
     window.addEventListener('offline', handleOffline);
 
     const restoreUser = async (userData) => {
-      const timeoutReason = restoreSessionTimeout(userData.id);
+      const idleTimeoutMs = getSessionIdleTimeoutMs(userData.role);
+      const timeoutReason = restoreSessionTimeout(userData.id, Date.now(), idleTimeoutMs);
       if (timeoutReason) {
         try {
           await signOutSupabase(userData.id);
         } catch (error) {
           console.error('Could not fully sign out the expired session:', error);
         }
-        setSessionTimeoutMessage(getSessionTimeoutMessage(timeoutReason));
+        setSessionTimeoutMessage(getSessionTimeoutMessage(timeoutReason, idleTimeoutMs));
         setAppState('signin');
         return;
       }
@@ -3114,14 +3129,15 @@ const NutriGridMobile = () => {
   useEffect(() => {
     const userId = currentUser?.id;
     if (!isAuthenticated || !userId) return undefined;
+    const idleTimeoutMs = getSessionIdleTimeoutMs(currentUser?.role);
     let logoutStarted = false;
     const enforceTimeout = () => {
       if (logoutStarted) return;
       try {
-        const reason = checkSessionTimeout(userId);
+        const reason = checkSessionTimeout(userId, Date.now(), idleTimeoutMs);
         if (!reason) return;
         logoutStarted = true;
-        void performLogout(getSessionTimeoutMessage(reason));
+        void performLogout(getSessionTimeoutMessage(reason, idleTimeoutMs));
       } catch (error) {
         console.error('Could not verify sign-in timeout:', error);
         logoutStarted = true;
@@ -3157,7 +3173,7 @@ const NutriGridMobile = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('storage', enforceTimeout);
     };
-  }, [isAuthenticated, currentUser?.id]);
+  }, [isAuthenticated, currentUser?.id, currentUser?.role]);
 
   const handleLogout = () => requestConfirmation(
     'Are you sure you want to log out?',
@@ -3496,52 +3512,47 @@ const NutriGridMobile = () => {
   };
 
   const handleCategoryFormSubmit = (formData) => {
-    const categoryLabel = getRecordCategoryLabel(formData.category);
+    const submittedFormData = formData.category === 'residents'
+      ? {
+          ...formData,
+          household_head: sanitizePersonName(formData.household_head).trim(),
+        }
+      : formData;
+    const categoryLabel = getRecordCategoryLabel(submittedFormData.category);
     if (editingRecord) {
       requestConfirmation(
         `Are you sure you want to update this ${categoryLabel}?`,
-        () => saveCategoryForm(formData),
+        () => saveCategoryForm(submittedFormData),
         { title: 'CONFIRM CHANGES', confirmLabel: 'UPDATE' }
       );
       return;
     }
 
-    const key = storageKeyForCategory(formData.category);
+    const key = storageKeyForCategory(submittedFormData.category);
     const duplicate = findRecordDuplicate(
-      formData.category,
-      formData,
+      submittedFormData.category,
+      submittedFormData,
       getRecords(key),
-      { includeEnvironmental: formData.category === 'environmental' }
+      { includeEnvironmental: submittedFormData.category === 'environmental' }
     );
     if (!duplicate) {
       requestConfirmation(
         `Are you sure you want to save this ${categoryLabel}?`,
-        () => saveCategoryForm(formData),
+        () => saveCategoryForm(submittedFormData),
         { title: `SAVE NEW ${categoryLabel.toUpperCase()}?`, confirmLabel: 'SAVE' }
       );
       return;
     }
 
+    const name = getDuplicateRecordName(submittedFormData.category, submittedFormData);
     const existingPurok = duplicate.record.purok || 'the existing Purok';
-    const saveDuplicateUpdate = () => saveCategoryForm(formData, duplicate.record, true);
-    if (duplicate.type === 'different-purok') {
-      requestConfirmation(
-        `This record already exists in ${existingPurok}. Please ask an Admin to update it in that Purok.`,
-        () => {},
-        {
-          title: 'DUPLICATE RECORD',
-          confirmLabel: 'OK',
-          highlightDuplicateFields: true,
-        }
-      );
-      return;
-    }
-
-    const name = getDuplicateRecordName(formData.category, formData);
-    const message = `Are you sure you want to update this ${categoryLabel}? Matching record: ${name}.`;
-    requestConfirmation(message, saveDuplicateUpdate, {
-      title: 'CONFIRM CHANGES',
-      confirmLabel: 'UPDATE',
+    const message = duplicate.type === 'different-purok'
+      ? `A matching record for ${name} already exists in ${existingPurok}. Duplicate records are view-only in the PWA. Ask an Admin to confirm any Purok transfer.`
+      : `A matching record for ${name} already exists in ${existingPurok}. Duplicate records are view-only in the PWA.`;
+    requestConfirmation(message, () => {}, {
+      title: 'DUPLICATE RECORD',
+      confirmLabel: 'OK',
+      showCancel: false,
       highlightDuplicateFields: true,
     });
   };
@@ -3806,8 +3817,9 @@ const NutriGridMobile = () => {
             <input
               type="text"
               required
-              value={formData.household_head}
-              onChange={(e) => setFormData({...formData, household_head: e.target.value})}
+              autoComplete="name"
+              value={sanitizePersonName(formData.household_head)}
+              onChange={(e) => setFormData({...formData, household_head: sanitizePersonName(e.target.value)})}
               className="w-full px-4 py-3 border-2 border-purple-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-base"
               placeholder="Juan Dela Cruz"
             />
@@ -3821,6 +3833,7 @@ const NutriGridMobile = () => {
             <input
               type="text"
               required
+              autoComplete="street-address"
               value={formData.address}
               onChange={(e) => setFormData({...formData, address: e.target.value})}
               className="w-full px-4 py-3 border-2 border-purple-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-base"
@@ -3852,6 +3865,7 @@ const NutriGridMobile = () => {
             </label>
             <input
               type="tel"
+              autoComplete="tel"
               value={formData.contact_number}
               onChange={(e) => setFormData({...formData, contact_number: e.target.value})}
               className="w-full px-4 py-3 border-2 border-purple-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-base"
@@ -4050,7 +4064,8 @@ const NutriGridMobile = () => {
   // Show Main App
   if (appState === 'app' && isAuthenticated) {
     return (
-      <div className="pwa-ui-labels">
+      <div className="pwa-ui-labels" data-form-field-progression>
+        <FormFieldProgression />
         {syncNotification && (
           <div
             role="status"
@@ -4105,6 +4120,7 @@ const NutriGridMobile = () => {
               NUTRI_GRID_THEME={NUTRI_GRID_THEME}
               MOBILE={MOBILE}
               setActiveView={setActiveView}
+              onLogout={handleLogout}
               handleCategoryFormSubmit={handleCategoryFormSubmit}
               closeCategoryForm={closeCategoryForm}
               currentLocation={currentLocation}
@@ -4132,7 +4148,6 @@ const NutriGridMobile = () => {
               onSave={handleSaveProfile}
               onCancel={() => setActiveView('home')}
               onResetPassword={() => setActiveView('password')}
-              onLogout={handleLogout}
               onDeleteAccount={handleDeleteAccount}
             />
           )}
@@ -4178,6 +4193,7 @@ const NutriGridMobile = () => {
           message={pendingConfirmation?.message}
           confirmLabel={pendingConfirmation?.confirmLabel || 'Save'}
           alternateConfirmLabel={pendingConfirmation?.alternateConfirmLabel}
+          showCancel={pendingConfirmation?.showCancel}
           highlightDuplicateFields={pendingConfirmation?.highlightDuplicateFields}
           destructive={pendingConfirmation?.destructive}
           busy={confirmationBusy}

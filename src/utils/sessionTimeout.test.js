@@ -3,7 +3,10 @@ import test from 'node:test';
 import {
   checkSessionTimeout,
   clearSessionTimeout,
+  PWA_SESSION_IDLE_TIMEOUT_MS,
   restoreSessionTimeout,
+  SESSION_IDLE_TIMEOUT_MS,
+  startSessionTimeout,
 } from './sessionTimeout.js';
 
 function installLocalStorage() {
@@ -39,6 +42,46 @@ test('restoring a signed-out session does not reactivate it', () => {
     clearSessionTimeout('signed-out-user');
     assert.equal(restoreSessionTimeout('signed-out-user'), 'signed_out');
     assert.equal(checkSessionTimeout('signed-out-user'), 'signed_out');
+  } finally {
+    restoreStorage();
+  }
+});
+
+test('uses 15 minutes by default and supports a 20-minute PWA timeout', () => {
+  const restoreStorage = installLocalStorage();
+  try {
+    const startedAt = 1000;
+    startSessionTimeout('admin-user', startedAt);
+    assert.equal(
+      checkSessionTimeout('admin-user', startedAt + SESSION_IDLE_TIMEOUT_MS),
+      'idle'
+    );
+
+    startSessionTimeout('pwa-user', startedAt);
+    assert.equal(
+      checkSessionTimeout(
+        'pwa-user',
+        startedAt + SESSION_IDLE_TIMEOUT_MS,
+        PWA_SESSION_IDLE_TIMEOUT_MS
+      ),
+      null
+    );
+    assert.equal(
+      restoreSessionTimeout(
+        'pwa-user',
+        startedAt + SESSION_IDLE_TIMEOUT_MS,
+        PWA_SESSION_IDLE_TIMEOUT_MS
+      ),
+      null
+    );
+    assert.equal(
+      restoreSessionTimeout(
+        'pwa-user',
+        startedAt + PWA_SESSION_IDLE_TIMEOUT_MS,
+        PWA_SESSION_IDLE_TIMEOUT_MS
+      ),
+      'idle'
+    );
   } finally {
     restoreStorage();
   }

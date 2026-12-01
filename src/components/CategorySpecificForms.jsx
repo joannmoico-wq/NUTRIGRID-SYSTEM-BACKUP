@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Camera, MapPin, X } from 'lucide-react';
 import {
   calculateAgeInMonths as getCompletedAgeInMonths,
@@ -7,6 +7,8 @@ import {
   calculateWhoGrowthStatuses,
 } from '../utils/childGrowth';
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
+import { sanitizePersonName } from '../utils/personName';
+import { attachFormFieldProgression } from '../utils/formFieldProgression';
 
 /**
  * CATEGORY-SPECIFIC FORMS FOR NUTRIGRID
@@ -28,6 +30,8 @@ const FormNotes = ({ title, entries }) => (
 const withoutDigits = (value) => value.replace(/\d/g, '');
 
 const FormValidationStyles = () => {
+  const markerRef = useRef(null);
+
   useEffect(() => {
     const addPlaceholders = () => {
       document.querySelectorAll('.category-record-form input, .category-record-form textarea').forEach((control) => {
@@ -43,10 +47,17 @@ const FormValidationStyles = () => {
     addPlaceholders();
     const observer = new MutationObserver(addPlaceholders);
     observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+
+    const form = markerRef.current?.closest('form');
+    const detachFormProgression = form ? attachFormFieldProgression(form) : null;
+    return () => {
+      observer.disconnect();
+      detachFormProgression?.();
+    };
   }, []);
 
   return (
+    <>
     <style>{`
       .category-record-form.show-validation-errors :is(input, select, textarea):invalid {
         border-color: #dc2626 !important;
@@ -56,11 +67,17 @@ const FormValidationStyles = () => {
         outline: 2px solid #dc2626;
         outline-offset: 2px;
       }
+      .category-record-form :is(input, select, textarea)[data-entry-complete="true"]:valid {
+        border-color: #86efac !important;
+        background-color: #f0fdf4 !important;
+      }
       .category-record-form.show-validation-errors [data-required-checkbox-group]:has(input:invalid) {
         border-color: #dc2626 !important;
         box-shadow: 0 0 0 1px #dc2626;
       }
     `}</style>
+    <span ref={markerRef} hidden />
+    </>
   );
 };
 
@@ -907,7 +924,7 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
 };
 
 // Simple Residents Form (columns: Purok, Head, Members, Status, Last Visit)
-export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok }) => {
+export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, residentSuggestions = [] }) => {
   const buildDefaults = () => ({
     purok: '',
     household_head: '',
@@ -918,12 +935,46 @@ export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, i
     photo_url: null,
   });
 
-  const [formData, setFormData] = useState(() =>
-    initialData ? { ...buildDefaults(), ...initialData } : buildDefaults()
-  );
+  const [formData, setFormData] = useState(() => {
+    const defaults = initialData ? { ...buildDefaults(), ...initialData } : buildDefaults();
+    return {
+      ...defaults,
+      household_head: sanitizePersonName(defaults.household_head),
+    };
+  });
   const [photoPreview, setPhotoPreview] = useState(initialData?.photo_url || null);
   const [photoError, setPhotoError] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const [showResidentSuggestions, setShowResidentSuggestions] = useState(false);
+  const residentMatches = formData.household_head.trim().length >= 2
+    ? residentSuggestions
+      .filter((record) =>
+        String(record.household_head || record.head || '').toLocaleLowerCase()
+          .includes(formData.household_head.trim().toLocaleLowerCase()) &&
+        (initialData?.id == null || String(record.id) !== String(initialData.id))
+      )
+      .sort((left, right) => {
+        const query = formData.household_head.trim().toLocaleLowerCase();
+        const leftName = String(left.household_head || left.head || '').toLocaleLowerCase();
+        const rightName = String(right.household_head || right.head || '').toLocaleLowerCase();
+        return Number(rightName === query) - Number(leftName === query);
+      })
+      .slice(0, 5)
+    : [];
+
+  const selectResidentSuggestion = (record) => {
+    setFormData((previous) => ({
+      ...previous,
+      household_head: sanitizePersonName(record.household_head || record.head || ''),
+      purok: assignedPurok || record.purok || previous.purok,
+      total_members: record.total_members ?? previous.total_members,
+      visit_date: String(record.visit_date || record.lastVisit || previous.visit_date).slice(0, 10),
+      notes: record.notes || '',
+      photo_url: record.photo_url || record.residents_photo || null,
+    }));
+    setPhotoPreview(record.photo_url || record.residents_photo || null);
+    setShowResidentSuggestions(false);
+  };
 
   const handlePhotoCapture = () => {
     const input = document.createElement('input');
@@ -953,6 +1004,7 @@ export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, i
     try {
       onSubmit({
         ...formData,
+        household_head: sanitizePersonName(formData.household_head).trim(),
         purok: assignedPurok || formData.purok,
         category: 'residents',
         id: initialData?.id || Date.now(),
@@ -989,14 +1041,53 @@ export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, i
       />
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Head (Household Head) *</label>
-        <input
-          type="text"
-          required
-          value={formData.household_head}
-          onChange={(e) => setFormData({ ...formData, household_head: e.target.value })}
-          className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg"
-          placeholder="Juan Dela Cruz"
-        />
+        <div className="relative">
+          <input
+            type="text"
+            required
+            autoComplete="name"
+            aria-autocomplete="list"
+            aria-expanded={showResidentSuggestions && residentMatches.length > 0}
+            value={formData.household_head}
+            onChange={(e) => {
+              setFormData({ ...formData, household_head: sanitizePersonName(e.target.value) });
+              setShowResidentSuggestions(true);
+            }}
+            onFocus={() => setShowResidentSuggestions(true)}
+            onBlur={() => setShowResidentSuggestions(false)}
+            className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg"
+            placeholder="Juan Dela Cruz"
+          />
+          {showResidentSuggestions && residentMatches.length > 0 && (
+            <div
+              role="listbox"
+              aria-label="Saved resident records"
+              className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-xl"
+            >
+              {residentMatches.map((record) => {
+                const name = record.household_head || record.head;
+                return (
+                  <button
+                    key={record.id}
+                    type="button"
+                    role="option"
+                    aria-label={`Use saved record for ${name}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => selectResidentSuggestion(record)}
+                    className="block w-full rounded-md px-3 py-2 text-left hover:bg-blue-50 focus:bg-blue-50"
+                  >
+                    <span className="block font-medium text-gray-900">{name}</span>
+                    <span className="block text-xs text-gray-500">
+                      {[record.purok, record.total_members ? `${record.total_members} members` : '']
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div>
@@ -1187,11 +1278,11 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Last Name *</label>
-          <input type="text" required value={formData.last_name} onChange={(e) => updateField('last_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Santos" />
+          <input type="text" required autoComplete="family-name" value={formData.last_name} onChange={(e) => updateField('last_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Santos" />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">First Name *</label>
-          <input type="text" required value={formData.first_name} onChange={(e) => updateField('first_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria" />
+          <input type="text" required autoComplete="given-name" value={formData.first_name} onChange={(e) => updateField('first_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria" />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name</label>
@@ -1447,11 +1538,11 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Last Name *</label>
-          <input type="text" required value={formData.last_name} onChange={(e) => updateField('last_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Santos" />
+          <input type="text" required autoComplete="family-name" value={formData.last_name} onChange={(e) => updateField('last_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Santos" />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">First Name *</label>
-          <input type="text" required value={formData.first_name} onChange={(e) => updateField('first_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria" />
+          <input type="text" required autoComplete="given-name" value={formData.first_name} onChange={(e) => updateField('first_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria" />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name</label>
@@ -1711,7 +1802,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       <div className="space-y-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Name of Mother *</label>
-          <input type="text" required value={formData.mother_name} onChange={(e) => updateField('mother_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria Santos" />
+          <input type="text" required autoComplete="name" value={formData.mother_name} onChange={(e) => updateField('mother_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria Santos" />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0">
@@ -1727,7 +1818,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Name of Child *</label>
-        <input type="text" required value={formData.child_name} onChange={(e) => updateField('child_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Juan Santos" />
+        <input type="text" required autoComplete="name" value={formData.child_name} onChange={(e) => updateField('child_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Juan Santos" />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -2008,12 +2099,12 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
       </div>
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Pangalan ng Nanay *</label>
-        <input type="text" required value={formData.mother_name} onChange={(e) => updateField('mother_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="Hal. Maria Santos" />
+        <input type="text" required autoComplete="name" value={formData.mother_name} onChange={(e) => updateField('mother_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="Hal. Maria Santos" />
       </div>
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Pangalan ng Bata *</label>
-        <input type="text" required value={formData.child_name} onChange={(e) => updateField('child_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="Hal. Juan Santos" />
+        <input type="text" required autoComplete="name" value={formData.child_name} onChange={(e) => updateField('child_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="Hal. Juan Santos" />
       </div>
 
       <div className="space-y-3 bg-violet-50 rounded-xl p-4 border border-violet-200">

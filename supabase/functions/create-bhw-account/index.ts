@@ -17,6 +17,15 @@ const isValidPhoneNumber = (value: string) => {
   return /^[0-9+() -]+$/.test(value) && digits.length >= 7 && digits.length <= 15;
 };
 
+const getErrorMessage = (error: unknown) => {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const { message } = error;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
+  return 'Could not create BHW account.';
+};
+
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed.' });
@@ -101,7 +110,7 @@ Deno.serve(async (request: Request) => {
     if (!created.user) throw new Error('Supabase did not return the new user.');
     createdAuthUserId = created.user.id;
 
-    const { error: profileError } = await adminClient.from('profiles').upsert({
+    const { error: profileError } = await adminClient.from('profiles').insert({
       id: created.user.id,
       email,
       full_name: fullName,
@@ -112,7 +121,7 @@ Deno.serve(async (request: Request) => {
       role: 'field_worker',
       approved: true,
       created_by_user_id: userData.user.id,
-    }, { onConflict: 'id' });
+    });
     if (profileError) throw profileError;
 
     const { data: allowlistedEmail, error: allowlistReadError } = await adminClient
@@ -143,12 +152,18 @@ Deno.serve(async (request: Request) => {
   } catch (error) {
     console.error('BHW account creation failed:', error);
     if (createdAuthUserId) {
+      const { error: profileCleanupError } = await adminClient
+        .from('profiles')
+        .delete()
+        .eq('id', createdAuthUserId);
+      if (profileCleanupError) {
+        console.error('Could not roll back the incomplete BHW profile:', profileCleanupError);
+      }
       const { error: cleanupError } = await adminClient.auth.admin.deleteUser(createdAuthUserId);
       if (cleanupError) {
         console.error('Could not roll back the incomplete BHW Auth user:', cleanupError);
       }
     }
-    const message = error instanceof Error ? error.message : 'Could not create BHW account.';
-    return jsonResponse(500, { error: message });
+    return jsonResponse(500, { error: getErrorMessage(error) });
   }
 });

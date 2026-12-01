@@ -61,7 +61,6 @@ function normalizeAccount(raw) {
     inactive,
     statusLabel: inactive ? (status === 'resigned' ? 'Resigned' : 'Inactive') : 'Active',
     createdAt: raw.created_at || raw.approved_at || '',
-    createdBy: raw.created_by_name || raw.created_by || '',
     contactNumber: raw.contact_number || raw.phone_number || '',
     designation: raw.designation || raw.title || '',
     lastLoginAt: raw.last_login_at || raw.last_sign_in_at || '',
@@ -226,6 +225,7 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g., Maria Santos"
+              autoComplete="name"
               required
               autoFocus
             />
@@ -395,7 +395,7 @@ function ViewBhwModal({
       setProfileError('Full name is required.');
       return;
     }
-    if (!isValidPhoneNumber(profile.contactNumber)) {
+    if (profile.contactNumber.trim() && !isValidPhoneNumber(profile.contactNumber)) {
       setContactError('Enter a valid contact number with 7 to 15 digits. Letters are not allowed.');
       setProfileError('Check the contact number before saving.');
       return;
@@ -644,7 +644,7 @@ function ViewBhwModal({
                       <input value={fullName} onChange={(event) => setFullName(event.target.value)} className={inputClass} placeholder="e.g., Maria Santos" required />
                     </label>
                     <label className="min-w-0">
-                      <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-gray-400">Contact number</span>
+                      <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-gray-400">Contact number (optional)</span>
                       <input
                         type="tel"
                         inputMode="tel"
@@ -662,7 +662,6 @@ function ViewBhwModal({
                         }}
                         className={`${inputClass} ${contactError ? 'border-red-400' : ''}`}
                         aria-invalid={Boolean(contactError)}
-                        required
                       />
                       {contactError && <span className="mt-1 block text-xs text-red-600">{contactError}</span>}
                     </label>
@@ -734,7 +733,6 @@ function ViewBhwModal({
                   <Field label="Assigned Purok" value={account.purok} />
                 )}
                 <Field label="Account created" value={formatDate(account.createdAt)} />
-                <Field label="Created by" value={account.createdBy} />
                 <Field label="Last portal login" value={formatDateTime(account.lastLoginAt)} />
                 <Field label="Account ID" value={account.id} mono />
               </div>

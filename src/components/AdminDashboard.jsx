@@ -18,6 +18,7 @@ import {
   queueRecordDeletion,
   getRecordSyncStatus,
   updateRecordSyncStatus,
+
 } from '../utils/bnsStorage';
 import {
   applyAdminRealtimeRecordChange,
@@ -75,6 +76,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { getCategoryForm } from './CategorySpecificForms';
+import FormFieldProgression from './FormFieldProgression';
 import {
   ENVIRONMENTAL_PUROK_OPTIONS,
   normalizeEnvironmentalPurokName,
@@ -92,6 +94,8 @@ import {
   getRecordCategoryLabel,
   updateDuplicateRecord,
 } from '../utils/recordDuplicates';
+import { sanitizePersonName } from '../utils/personName';
+import { getResidentPurokTransferTitle } from '../utils/activityLogTitles';
 import { removeNotesColumns } from '../utils/reportExport';
 import {
   getActivityCategoryLabel,
@@ -99,6 +103,7 @@ import {
   recordInformationCreate,
   recordInformationDelete,
   recordInformationEdit,
+  recordResidentPurokTransfer,
 } from '../utils/activityLogService';
 import {
   formatPhilippineDateTime,
@@ -460,6 +465,11 @@ function getActivityActorDisplayName(actorName) {
   return name || 'Field Worker';
 }
 
+function getActivityLogHeading(log) {
+  return getResidentPurokTransferTitle(log) ||
+    `${String(log.action || 'edited').toUpperCase()} BY ${getActivityActorDisplayName(log.actor_name).toUpperCase()} · ${getActivityCategoryLabel(log.category).toUpperCase()}`;
+}
+
 function isBhwOrAdminActor(actorRole) {
   return ['admin', 'field_worker', 'bhw'].includes(String(actorRole || '').toLowerCase());
 }
@@ -622,7 +632,7 @@ function ActivityLogsView({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className={`text-sm font-semibold ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                      {String(log.action || 'edited').toUpperCase()} BY {getActivityActorDisplayName(log.actor_name).toUpperCase()} · {getActivityCategoryLabel(log.category).toUpperCase()}
+                      {getActivityLogHeading(log)}
                     </h3>
                     <p className={`mt-0.5 text-xs ${darkMode ? 'text-slate-400' : 'text-gray-500'}`}>
                       RECORD {log.record_id} · {formatPhilippineDateTime(log.created_at)}
@@ -2105,7 +2115,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   const saveAdminCategoryRecord = async (
     record,
     existingRecord = null,
-    { preservePurok = false } = {}
+    { preservePurok = false, transferFromPurok = '' } = {}
   ) => {
     const key = storageKeyForCategory(record.category);
     const editedAt = new Date().toISOString();
@@ -2136,11 +2146,19 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         actorRole: 'admin',
       });
     } else {
-      void recordInformationCreate({
-        category: record.category,
-        record: pending,
-        actorRole: 'admin',
-      });
+      if (transferFromPurok && record.category === 'residents') {
+        void recordResidentPurokTransfer({
+          record: pending,
+          previousPurok: transferFromPurok,
+          actorRole: 'admin',
+        });
+      } else {
+        void recordInformationCreate({
+          category: record.category,
+          record: pending,
+          actorRole: 'admin',
+        });
+      }
     }
     refreshData();
     closeCategoryForm();
@@ -2180,53 +2198,58 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   };
 
   const handleAdminCategoryFormSubmit = (record) => {
-    const categoryLabel = getRecordCategoryLabel(record.category);
+    const submittedRecord = record.category === 'residents'
+      ? {
+          ...record,
+          household_head: sanitizePersonName(record.household_head).trim(),
+        }
+      : record;
+    const categoryLabel = getRecordCategoryLabel(submittedRecord.category);
     if (adminEditingRecord) {
       requestAdminConfirmation(
         `Are you sure you want to update this ${categoryLabel}?`,
-        () => saveAdminCategoryRecord(record, adminEditingRecord),
+        () => saveAdminCategoryRecord(submittedRecord, adminEditingRecord),
         { title: 'CONFIRM CHANGES', confirmLabel: 'UPDATE' }
       );
       return;
     }
 
     const duplicate = findRecordDuplicate(
-      record.category,
-      record,
-      getRecords(storageKeyForCategory(record.category))
+      submittedRecord.category,
+      submittedRecord,
+      getRecords(storageKeyForCategory(submittedRecord.category))
     );
     if (!duplicate) {
       requestAdminConfirmation(
         `Are you sure you want to save this ${categoryLabel}?`,
-        () => saveAdminCategoryRecord(record),
+        () => saveAdminCategoryRecord(submittedRecord),
         { title: `SAVE NEW ${categoryLabel.toUpperCase()}?`, confirmLabel: 'SAVE' }
       );
       return;
     }
 
-    const saveDuplicateUpdate = () =>
-      saveAdminCategoryRecord(record, duplicate.record, { preservePurok: true });
-    if (duplicate.type === 'different-purok') {
-      const existingPurok = duplicate.record.purok || 'the existing Purok';
-      requestAdminConfirmation(
-        `There is already an existing record with the same information in another Purok (${existingPurok}). Do you want to add another record or update it in the existing Purok?`,
-        () => saveAdminCategoryRecord(record),
-        {
-          title: 'DUPLICATE RECORD',
-          confirmLabel: 'ADD ANOTHER RECORD',
-          alternateConfirmLabel: 'UPDATE IN EXISTING PUROK',
-          alternateAction: saveDuplicateUpdate,
-          highlightDuplicateFields: true,
-        }
-      );
-      return;
-    }
-
-    const name = getDuplicateRecordName(record.category, record);
+    const name = getDuplicateRecordName(submittedRecord.category, submittedRecord);
+    const existingPurok = duplicate.record.purok || 'the existing Purok';
+    const isResidentTransfer =
+      duplicate.type === 'different-purok' && submittedRecord.category === 'residents';
+    const newPurok = submittedRecord.purok || 'the selected Purok';
+    const message = isResidentTransfer
+      ? `Is ${name} transferring Purok from ${existingPurok} to ${newPurok}?`
+      : duplicate.type === 'different-purok'
+        ? `A matching record for ${name} already exists in ${existingPurok}. Do you want to add another record?`
+        : `A matching record for ${name} already exists in ${submittedRecord.purok || 'this Purok'}. Do you want to add another record?`;
     requestAdminConfirmation(
-      `Are you sure you want to update this ${categoryLabel}? Matching record: ${name}.`,
-      saveDuplicateUpdate,
-      { title: 'CONFIRM CHANGES', confirmLabel: 'UPDATE', highlightDuplicateFields: true }
+      message,
+      () => saveAdminCategoryRecord(
+        submittedRecord,
+        null,
+        isResidentTransfer ? { transferFromPurok: existingPurok } : {}
+      ),
+      {
+        title: isResidentTransfer ? 'CONFIRM PUROK TRANSFER' : 'DUPLICATE RECORD',
+        confirmLabel: 'ADD',
+        highlightDuplicateFields: true,
+      }
     );
   };
 
@@ -4269,9 +4292,11 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
 
   return (
     <div
+      data-form-field-progression
       className={`min-h-screen w-full p-2 sm:p-4 md:p-6 ${darkMode ? 'dark' : ''}`}
       style={{ background: darkMode ? THEME.dark.page : THEME.light.pageGradient }}
     >
+      <FormFieldProgression />
       <div
         className="flex min-w-0 w-full rounded-[2rem] overflow-hidden h-[calc(100vh-3rem)] max-h-[calc(100vh-3rem)] relative"
         style={{
@@ -4398,6 +4423,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                 initialData={adminEditingRecord}
                 onSubmit={handleAdminCategoryFormSubmit}
                 onCancel={closeCategoryForm}
+                residentSuggestions={adminFormCategory === 'residents' ? getRecords(STORAGE_KEYS.residents) : []}
               />
             </div>
           </section>

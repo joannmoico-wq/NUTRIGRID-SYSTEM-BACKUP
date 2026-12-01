@@ -18,6 +18,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+[data-form-field-progression] :is(input, select, textarea)[data-entry-complete='true']:valid {
+  border-color: #86efac !important;
+  background-color: #f0fdf4 !important;
+}
+
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;

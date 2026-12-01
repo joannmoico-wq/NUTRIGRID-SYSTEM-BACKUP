@@ -1,4 +1,5 @@
 export const SESSION_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+export const PWA_SESSION_IDLE_TIMEOUT_MS = 20 * 60 * 1000;
 export const SESSION_ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 
 const SESSION_STORAGE_PREFIX = 'nutrigrid_session_timeout:';
@@ -30,18 +31,26 @@ export function startSessionTimeout(userId, now = Date.now()) {
   );
 }
 
-export function checkSessionTimeout(userId, now = Date.now()) {
+export function checkSessionTimeout(
+  userId,
+  now = Date.now(),
+  idleTimeoutMs = SESSION_IDLE_TIMEOUT_MS
+) {
   if (!userId) throw new Error('A user ID is required to check a sign-in session.');
   const session = readSession(userId);
   if (Number.isFinite(session?.signedOutAt)) return 'signed_out';
   if (!session) return 'missing';
   if (now - session.startedAt >= SESSION_ABSOLUTE_TIMEOUT_MS) return 'absolute';
-  if (now - session.lastActivityAt >= SESSION_IDLE_TIMEOUT_MS) return 'idle';
+  if (now - session.lastActivityAt >= idleTimeoutMs) return 'idle';
   return null;
 }
 
-export function restoreSessionTimeout(userId, now = Date.now()) {
-  const reason = checkSessionTimeout(userId, now);
+export function restoreSessionTimeout(
+  userId,
+  now = Date.now(),
+  idleTimeoutMs = SESSION_IDLE_TIMEOUT_MS
+) {
+  const reason = checkSessionTimeout(userId, now, idleTimeoutMs);
   if (reason === 'missing') {
     startSessionTimeout(userId, now);
     return null;

@@ -1,8 +1,8 @@
 // NutriGrid Service Worker - Offline-First PWA
 // This enables offline functionality and app installation
 
-const CACHE_NAME = 'nutrigrid-v6';
-const RUNTIME_CACHE = 'nutrigrid-runtime-v4';
+const CACHE_NAME = 'nutrigrid-v7';
+const RUNTIME_CACHE = 'nutrigrid-runtime-v5';
 
 // Assets to cache on install
 const ASSETS_TO_CACHE = [

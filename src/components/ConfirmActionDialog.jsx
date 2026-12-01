@@ -9,6 +9,7 @@ export default function ConfirmActionDialog({
   confirmLabel = 'Save',
   alternateConfirmLabel,
   cancelLabel = 'Cancel',
+  showCancel = true,
   destructive = false,
   busy = false,
   onConfirm,
@@ -58,14 +59,16 @@ export default function ConfirmActionDialog({
           </div>
         </div>
         <div className={`mt-5 flex justify-end gap-2 ${alternateConfirmLabel ? 'flex-wrap min-[560px]:flex-nowrap' : 'flex-nowrap'}`}>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="shrink-0 rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            {cancelLabel}
-          </button>
+          {showCancel && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancel}
+              className="shrink-0 rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {cancelLabel}
+            </button>
+          )}
           {alternateConfirmLabel && onAlternateConfirm && (
             <button
               type="button"

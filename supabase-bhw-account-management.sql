@@ -14,6 +14,9 @@ alter table public.profiles
   add column if not exists assigned_purok text,
   add column if not exists created_by_user_id uuid references auth.users(id) on delete set null;
 
+grant select, insert, delete on public.profiles to service_role;
+grant select, insert on public.allowed_emails to service_role;
+
 do $$
 declare
   table_name text;
@@ -284,9 +287,11 @@ begin
     raise exception 'Full name is required.';
   end if;
 
-  if p_contact_number is null
-     or p_contact_number !~ '^[0-9+() -]+$'
-     or length(regexp_replace(p_contact_number, '[^0-9]', '', 'g')) not between 7 and 15 then
+  if nullif(btrim(p_contact_number), '') is not null
+     and (
+       p_contact_number !~ '^[0-9+() -]+$'
+       or length(regexp_replace(p_contact_number, '[^0-9]', '', 'g')) not between 7 and 15
+     ) then
     raise exception 'Contact number must contain 7 to 15 digits and no letters.';
   end if;
 
@@ -297,7 +302,7 @@ begin
 
   update public.profiles p
   set full_name = btrim(p_full_name),
-      contact_number = btrim(p_contact_number),
+      contact_number = coalesce(nullif(btrim(p_contact_number), ''), p.contact_number),
       designation = nullif(btrim(p_designation), ''),
       assigned_purok = p_assigned_purok
   where p.id = p_user_id
@@ -434,5 +439,7 @@ $$;
 
 revoke all on function public.get_bhw_activity_summaries() from public;
 grant execute on function public.get_bhw_activity_summaries() to authenticated;
+
+notify pgrst, 'reload schema';
 
 commit;

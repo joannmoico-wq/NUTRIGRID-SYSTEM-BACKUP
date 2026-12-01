@@ -136,8 +136,9 @@ export async function recordInformationChange({
   before,
   after,
   actorRole,
+  fieldChanges,
 }) {
-  const changes = getActivityChanges(before, after);
+  const changes = fieldChanges || getActivityChanges(before, after);
   if (!changes.length && action !== 'deleted') return null;
 
   try {
@@ -177,6 +178,23 @@ export function recordInformationCreate({ category, record, actorRole }) {
     after: record || {},
     actorRole,
     action: 'created',
+  });
+}
+
+export function recordResidentPurokTransfer({ record, previousPurok, actorRole }) {
+  const fieldChanges = getActivityChanges({}, record || {}).map((change) =>
+    change.field === 'purok'
+      ? { ...change, old_value: String(previousPurok || 'Previous Purok').trim() }
+      : change
+  );
+  return recordInformationChange({
+    category: 'residents',
+    recordId: record?.id,
+    before: {},
+    after: record || {},
+    actorRole,
+    action: 'created',
+    fieldChanges,
   });
 }
 
