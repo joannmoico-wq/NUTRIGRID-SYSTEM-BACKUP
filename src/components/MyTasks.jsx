@@ -510,7 +510,7 @@ export default function MyTasks() {
             return (
               <li
                 key={t.task_id}
-                className="rounded-2xl border border-[#E8C4F0] bg-white p-4 shadow-sm"
+                className="rounded-2xl border border-[#E8C4F0] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 active:-translate-y-0.5 hover:shadow-md active:shadow-md"
               >
                 <div className="flex items-start gap-3">
                   <button

@@ -536,9 +536,14 @@ const InteractiveMapComponent = ({
     [highlightedPuroks]
   );
   const panelClass = darkMode ? 'bg-[#26263B] border-[#333348]' : 'bg-white border-gray-200';
+  const mapLegendClass = darkMode
+    ? 'bg-[#26263B] border-[#333348]'
+    : 'border-white/60 bg-white/35 shadow-sm backdrop-blur-md';
   const primaryTextClass = darkMode ? 'text-white' : 'text-gray-900';
   const secondaryTextClass = darkMode ? 'text-slate-300' : 'text-gray-600';
-  const mapCardClass = darkMode ? 'bg-[#302338] border-[#67445F]' : 'bg-white border-[#E8C4F0]';
+  const mapCardClass = darkMode
+    ? 'bg-[#302338] border-[#67445F]'
+    : 'border-white/60 bg-white/15 shadow-sm backdrop-blur-sm';
   const mapCardTextClass = darkMode ? 'text-[#FCE7F3]' : 'text-gray-900';
   const mapCardMutedTextClass = darkMode ? 'text-pink-200' : 'text-gray-600';
 
@@ -617,7 +622,9 @@ const InteractiveMapComponent = ({
     : [];
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 rounded-3xl border p-3 shadow-xl shadow-[#D94E9F]/10 backdrop-blur-sm sm:p-5 ${
+      darkMode ? 'border-[#67445F] bg-[#302338]' : 'border-white/50 bg-white/10'
+    }`}>
       <style>{`
         .nutrigrid-map-summary, .nutrigrid-map-landmark { background: transparent; border: 0; }
         .nutrigrid-purok-label {
@@ -887,7 +894,7 @@ const InteractiveMapComponent = ({
           <p className={`mt-2 text-xs ${secondaryTextClass}`}>
             Use the map zoom buttons or pinch to reveal mapped roads and landmarks. Color-coded people icons show the categories recorded in each purok.
           </p>
-          <div className={`mt-4 rounded-lg border p-4 ${panelClass}`}>
+          <div className={`mt-4 rounded-lg border p-4 ${mapLegendClass}`}>
             <h3 className={`mb-1 text-center font-bold ${primaryTextClass}`}>Color legend</h3>
             <p className={`mb-4 text-center text-xs ${secondaryTextClass}`}>
               {mapMode === 'nutritional'
@@ -946,7 +953,7 @@ const InteractiveMapComponent = ({
           ]).map(({ label, value, color, border }) => (
             <div
               key={label}
-              className={`rounded-lg border ${darkMode ? 'border-[#76536C] bg-[#39293A]' : `${border} bg-white`} p-4 text-center`}
+              className={`rounded-lg border ${darkMode ? 'border-[#76536C] bg-[#39293A]' : `${border} bg-white/20 backdrop-blur-sm`} p-4 text-center`}
             >
               <p className={`text-sm ${mapCardMutedTextClass}`}>{label}</p>
               <p className="text-2xl font-bold" style={{ color }}>{value}</p>

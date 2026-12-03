@@ -17,6 +17,7 @@ import TaskIcon from './TaskIcon';
 import ConfirmActionDialog from './ConfirmActionDialog';
 import MonthYearPicker from './MonthYearPicker';
 import { TASK_PUROK_OPTIONS } from '../utils/purok';
+import { ADMIN_ACTION_GRADIENT } from '../utils/nutriGridTheme';
 
 const PRIORITIES = ['High', 'Normal', 'Low'];
 const FILTERS = ['All', 'Overdue', 'Pending', 'In Progress', 'Completed'];
@@ -462,12 +463,12 @@ export default function AdminTasks({
               onClick={() => setFilter(f)}
               className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition ${
                 filter === f
-                  ? 'text-white shadow-md'
+                  ? 'text-white shadow-md ring-2 ring-pink-200'
                   : darkMode
                     ? 'border border-[#67445F] bg-[#302338] text-slate-200 hover:bg-[#392A45]'
                     : 'border border-[#E8DCEF] bg-white text-gray-600 hover:bg-purple-50'
               }`}
-              style={filter === f ? { background: darkMode ? 'linear-gradient(90deg,#A66AD1,#D94E9F)' : 'linear-gradient(90deg,#8F65FF,#FF75C3)' } : {}}
+              style={filter === f ? { background: ADMIN_ACTION_GRADIENT } : {}}
             >
               {f.toUpperCase()} <span className="opacity-75">· {counts[f]}</span>
             </button>
@@ -477,7 +478,7 @@ export default function AdminTasks({
           type="button"
           onClick={() => { setShowForm(true); void load(); }}
           className="flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-md"
-          style={{ background: 'linear-gradient(100deg,#F0A0D4 0%,#D94E9F 100%)' }}
+          style={{ background: ADMIN_ACTION_GRADIENT }}
         >
           <Plus size={18} /> New task
         </button>
@@ -533,10 +534,10 @@ export default function AdminTasks({
             return (
               <article
                 key={t.task_id}
-                className={`group relative flex min-h-[21rem] flex-col rounded-3xl border p-6 shadow-sm transition hover:shadow-lg ${
+                className={`group relative flex min-h-[21rem] flex-col rounded-3xl border p-6 shadow-lg shadow-[#D94E9F]/10 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-[#D94E9F]/20 ${
                   darkMode
                     ? 'border-[#67445F] bg-[#2B2038] hover:shadow-black/30'
-                    : 'border-[#F6DCEB] bg-white hover:shadow-[#E8C4F0]/40'
+                    : 'border-white/60 bg-white/35 backdrop-blur-sm hover:bg-white/45 hover:shadow-[#E8C4F0]/40'
                 }`}
               >
               <div className="mb-3 flex items-start justify-between gap-2">
@@ -657,7 +658,7 @@ export default function AdminTasks({
               <button
                 type="submit"
                 className="rounded-full px-4 py-2 text-sm font-semibold text-white"
-                style={{ background: 'linear-gradient(90deg,#8F65FF,#FF75C3)' }}
+                style={{ background: ADMIN_ACTION_GRADIENT }}
               >
                 Save new date
               </button>
@@ -787,7 +788,7 @@ export default function AdminTasks({
               type="submit"
               disabled={busy}
               className="w-full rounded-full py-3 font-bold text-white shadow-md disabled:opacity-60"
-              style={{ background: 'linear-gradient(90deg,#8F65FF,#FF75C3)' }}
+              style={{ background: ADMIN_ACTION_GRADIENT }}
             >
               {busy ? 'Saving…' : editingTask ? 'Save changes' : 'Assign task'}
             </button>

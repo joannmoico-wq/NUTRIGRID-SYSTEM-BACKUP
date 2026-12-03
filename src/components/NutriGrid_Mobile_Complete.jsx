@@ -1,3 +1,5 @@
+
+
 import { registerPushToken } from '../utils/pushNotifications';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -18,6 +20,7 @@ import {
   LogOut,
   Baby,
   Heart,
+  Home,
   Users,
   Calendar,
   TrendingDown,
@@ -1996,7 +1999,14 @@ const HomeScreen = ({
     <div className="pb-8 min-h-screen" style={{ background: NUTRI_GRID_THEME.pageGradient }}>
       <div
         className="px-5 pt-5 pb-8 rounded-b-[2rem] shadow-lg relative"
-        style={fieldHeaderStyle}
+        style={{
+          ...fieldHeaderStyle,
+          backgroundImage: 'linear-gradient(105deg, rgba(255, 240, 248, 0.94) 0%, rgba(255, 228, 242, 0.72) 58%, rgba(255, 228, 242, 0.20) 100%), url("/pink-spring-park-background.jpg")',
+          backgroundSize: '100% 100%, 200% auto',
+          backgroundPosition: 'center, right top',
+          backgroundRepeat: 'no-repeat, no-repeat',
+          boxShadow: '0 12px 24px rgba(190, 24, 93, 0.10)',
+        }}
       >
         <div className="flex items-center justify-between mb-5">
           <button
@@ -2229,14 +2239,14 @@ const HomeScreen = ({
           </h2>
           <div className="grid grid-cols-2 gap-2 min-[520px]:gap-4">
             {[
-              { label: 'Total Households', value: residentRecords.length, icon: Users, color: '#7048E8', background: '#F1EDFF', trend: overviewTrends.households },
+              { label: 'Total Households', value: residentRecords.length, icon: Home, color: '#4A90E2', background: '#EAF4FF', trend: overviewTrends.households },
               { label: 'Pregnant Women', value: pregnantWomenCount, icon: Heart, color: '#D94E9F', background: '#FFF0F7', trend: overviewTrends.pregnant },
               { label: 'Children (0-5)', value: childrenCount, icon: Baby, color: '#35AFC1', background: '#E9FAFC', trend: overviewTrends.children },
               { label: 'Total Records', value: totalCategoryRecordCount, icon: UserCircle, color: '#E99A45', background: '#FFF5E9', trend: overviewTrends.records },
             ].map(({ label, value, subtitle, icon: Icon, color, background, trend }) => (
               <div
                 key={label}
-                className="relative aspect-[2.34/1] min-h-[80px] min-w-0 overflow-hidden rounded-2xl border border-black/5 shadow-sm [container-type:inline-size] min-[768px]:rounded-[22px]"
+                className="relative aspect-[2.34/1] min-h-[80px] min-w-0 overflow-hidden rounded-2xl border border-black/5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 active:-translate-y-0.5 hover:shadow-md active:shadow-md [container-type:inline-size] min-[768px]:rounded-[22px]"
                 style={{ background: `linear-gradient(135deg, #FFFFFF 0%, ${background} 100%)` }}
               >
                 <span
@@ -2419,7 +2429,7 @@ const HomeScreen = ({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory((current) => (current === cat.id ? null : cat.id))}
-                className={`rounded-2xl p-3 flex flex-col items-center text-center min-h-[108px] shadow-sm active:scale-[0.97] transition ring-2 ${
+                className={`rounded-2xl p-3 flex flex-col items-center text-center min-h-[108px] shadow-sm transition-all duration-200 hover:-translate-y-0.5 active:-translate-y-0.5 hover:shadow-md active:shadow-md ring-2 ${
                   isSelected ? 'ring-offset-2' : 'ring-transparent'
                 }`}
                 style={{

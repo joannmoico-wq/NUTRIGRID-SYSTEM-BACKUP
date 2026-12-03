@@ -1,4 +1,6 @@
 /** Shared pastel theme (admin sidebar + field worker home) */
+export const ADMIN_ACTION_GRADIENT = 'linear-gradient(100deg,#F0A0D4 0%,#D94E9F 100%)';
+
 export const NUTRI_GRID_THEME = {
   accentGradient: 'linear-gradient(90deg, #8F65FF 0%, #FF75C3 100%)',
   accentPink: '#FF75C3',

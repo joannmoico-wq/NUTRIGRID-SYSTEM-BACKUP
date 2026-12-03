@@ -1,3 +1,5 @@
+
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   STORAGE_KEYS,
@@ -32,7 +34,7 @@ import {
 } from '../utils/syncService';
 import { supabase } from '../utils/supabaseClient';
 import MonthlyReportTable from './MonthlyReportTable';
-import { NUTRI_GRID_THEME } from '../utils/nutriGridTheme';
+import { ADMIN_ACTION_GRADIENT, NUTRI_GRID_THEME } from '../utils/nutriGridTheme';
 import BnsSearchBar from './BnsSearchBar';
 import AdminTasks from './AdminTasks';
 import BhwAccountsPage from './BhwAccountsPage';
@@ -124,28 +126,32 @@ import {
 } from 'recharts';
 
 const THEME = {
-  accentGradient: 'linear-gradient(90deg, #8F65FF 0%, #FF75C3 100%)',
-  accentPink: '#FF75C3',
-  accentPurple: '#8F65FF',
+  accentGradient: 'linear-gradient(90deg, #315B45 0%, #3E7357 100%)',
+  notifBadgeGradient: 'linear-gradient(90deg, #E0447C 0%, #A61E4D 100%)',
+  accentPink: '#B96D87',
+  accentPurple: '#647D9A',
   light: {
-    page: '#F9F5FB',
-    pageGradient: 'linear-gradient(160deg, #F3E8FF 0%, #FAF0F8 45%, #FFF0F6 100%)',
-    sidebarGradient: NUTRI_GRID_THEME.sidebarGradient,
-    main: '#FAF7FC',
-    card: '#FFFCFE',
-    surface: '#FFF5FA',
+    page: '#F4F6F3',
+    pageGradient: 'linear-gradient(160deg, #F4F7F2 0%, #FCFCFA 52%, #F9F3F6 100%)',
+    sidebarGradient: '#EEF4EF',
+    main: '#F8FAF8',
+    card: '#FFFFFF',
+    surface: '#F3F6F3',
     input: '#FFFFFF',
-    text: '#2D2D3A',
-    muted: '#6B6B80',
-    border: '#E8DCEF',
+    text: '#26372F',
+    muted: '#66746B',
+    border: '#DDE6DE',
+    navActive: '#FBEAF0',
+    navActiveText: '#70455A',
+    navActiveBorder: '#D9AABD',
   },
   dark: {
-    page: '#1D1D2C',
-    sidebar: '#1D1D2C',
-    card: '#26263B',
-    text: '#FFFFFF',
-    muted: '#A0A0B8',
-    border: '#333348',
+    page: '#18231C',
+    sidebar: '#1E2B23',
+    card: '#25332A',
+    text: '#F2F7F3',
+    muted: '#B0BDB3',
+    border: '#36463B',
   },
 };
 
@@ -289,6 +295,8 @@ function getNutritionCareNeeds(records) {
 // must never change the header's colors.
 const AdminHeader = ({
   title,
+  subtitle,
+  titleUppercase = true,
   darkMode,
   searchTerm,
   setTabSearchTerm,
@@ -318,9 +326,12 @@ const AdminHeader = ({
 
   return (
     <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5 sm:py-4 lg:px-8 lg:py-5">
-      <h1 className="text-xl font-bold uppercase tracking-wide sm:text-2xl" style={{ color: textColor }}>
-        {title || 'WELCOME ADMIN!'}
-      </h1>
+      <div className="min-w-0 flex-1">
+        <h1 className={`text-xl font-bold tracking-wide sm:text-2xl ${titleUppercase ? 'uppercase' : ''}`} style={{ color: textColor }}>
+          {title || 'WELCOME ADMIN!'}
+        </h1>
+        {subtitle && <p className="mt-1 text-xs" style={{ color: mutedColor }}>{subtitle}</p>}
+      </div>
 
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-4">
         {activeTab !== 'activityLogs' && (
@@ -393,7 +404,7 @@ const AdminHeader = ({
               setShowNotifications((open) => !open);
             }}
             className={`relative w-10 h-10 rounded-2xl flex items-center justify-center hover:opacity-95 transition shadow-sm ${
-              showNotifications ? 'ring-2 ring-[#8F65FF]/40' : ''
+              showNotifications ? 'ring-2 ring-[#315B45]/40' : ''
             }`}
             style={iconButtonStyle}
             aria-label="Notifications"
@@ -404,7 +415,7 @@ const AdminHeader = ({
             {notifications > 0 && (
               <span
                 className="absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 text-white text-xs rounded-full flex items-center justify-center font-bold"
-                style={{ background: THEME.accentGradient }}
+                style={{ background: THEME.notifBadgeGradient }}
               >
                 {notifications > 99 ? '99+' : notifications}
               </span>
@@ -440,7 +451,7 @@ const AdminHeader = ({
                       key={item.id}
                       type="button"
                       onClick={() => onNotificationClick(item)}
-                      className="w-full p-3 text-left transition hover:bg-pink-50/70 dark:hover:bg-white/10"
+                      className="w-full p-3 text-left transition hover:bg-[#E1EFE5] dark:hover:bg-white/10"
                     >
                       <p className="text-sm font-medium" style={{ color: textColor }}>
                         {item.label}
@@ -532,7 +543,7 @@ function ActivityLogsView({
 
   return (
     <section className="space-y-2">
-      <div className="flex w-full flex-col gap-2 border-b px-3 py-2.5" style={{ borderColor: darkMode ? THEME.dark.border : THEME.light.border }}>
+      <div className="flex w-full flex-col gap-2 border-b px-3 py-2.5" style={{ borderColor: darkMode ? '#67445F' : THEME.light.border }}>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="w-full min-w-0 flex-1 sm:min-w-[17rem] sm:max-w-[32rem]">
             <BnsSearchBar
@@ -556,9 +567,9 @@ function ActivityLogsView({
               <select
                 value={selectedActorType}
                 onChange={(event) => onActorTypeChange(event.target.value)}
-                className={`h-11 w-full appearance-none rounded-xl border py-2 pl-3 pr-9 text-center text-xs font-bold tracking-wide shadow-sm transition focus:outline-none focus:ring-2 focus:ring-violet-400 ${
+                className={`h-11 w-full appearance-none rounded-xl border py-2 pl-3 pr-9 text-center text-xs font-bold tracking-wide shadow-sm transition focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${
                   darkMode
-                    ? 'border-slate-600 bg-[#26263B] text-slate-100'
+                    ? 'border-[#67445F] bg-[#302338] text-slate-100'
                     : 'border-gray-300 bg-white text-gray-800'
                 }`}
               >
@@ -594,10 +605,10 @@ function ActivityLogsView({
                   ? 'text-white shadow-md'
                   : darkMode
                     ? 'border border-[#67445F] bg-[#302338] text-slate-200 hover:bg-[#392A45]'
-                    : 'border border-[#E8DCEF] bg-white text-gray-600 hover:bg-purple-50'
+                    : 'border border-[#DDE6DE] bg-white text-gray-600 hover:bg-[#F3F6F3]'
               }`}
               style={actionFilter === value
-                ? { background: darkMode ? 'linear-gradient(90deg,#A66AD1,#D94E9F)' : 'linear-gradient(90deg,#8F65FF,#FF75C3)' }
+                ? { background: ADMIN_ACTION_GRADIENT }
                 : {}}
             >
               {label}
@@ -627,7 +638,7 @@ function ActivityLogsView({
             return (
               <article
                 key={log.id}
-                className={`rounded-xl border p-3 ${darkMode ? 'border-slate-700 bg-[#26263B]' : 'border-[#E8DCEF] bg-white'}`}
+                className={`rounded-xl border p-3 ${darkMode ? 'border-[#67445F] bg-[#302338]' : 'border-[#DDE6DE] bg-white'}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -648,7 +659,7 @@ function ActivityLogsView({
                           {change.label || change.field}
                         </span>
                         <span className={`${darkMode ? 'text-slate-300' : 'text-gray-600'} break-words`}>
-                          {change.old_value || '—'} <span aria-label="changed to" className="px-1 font-bold text-violet-500">→</span> {change.new_value || '—'}
+                          {change.old_value || '—'} <span aria-label="changed to" className="px-1 font-bold text-[#647D9A]">→</span> {change.new_value || '—'}
                         </span>
                       </li>
                     ))}
@@ -717,8 +728,8 @@ function ActivityLogsPage({
     <div
       className="mt-4 rounded-2xl border p-3 sm:p-5"
       style={{
-        backgroundColor: darkMode ? THEME.dark.card : THEME.light.card,
-        borderColor: darkMode ? THEME.dark.border : THEME.light.border,
+        backgroundColor: darkMode ? '#302338' : THEME.light.card,
+        borderColor: darkMode ? '#67445F' : THEME.light.border,
       }}
     >
       <ActivityLogsView
@@ -778,11 +789,11 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
     };
   }, [open]);
 
-  const yearSelectClass = `w-full appearance-none rounded-md border pl-3 pr-9 font-bold focus:outline-none focus:ring-2 focus:ring-violet-300 ${
+  const yearSelectClass = `w-full appearance-none rounded-md border pl-3 pr-9 font-bold focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${
     compact ? 'py-1.5 text-xs' : 'py-2 text-sm'
   } ${
     darkMode
-      ? 'border-slate-600 bg-[#302338] text-white'
+      ? 'border-slate-600 bg-[#28342C] text-white'
       : 'border-gray-200 bg-gray-100 text-gray-800'
   }`;
 
@@ -791,11 +802,11 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className={`inline-flex items-center justify-between rounded-xl border font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-300 ${fill ? 'w-full' : ''} ${buttonClassName} ${
+        className={`inline-flex items-center justify-between rounded-xl border font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${fill ? 'w-full' : ''} ${buttonClassName} ${
           compact ? 'min-h-9 min-w-0 gap-1.5 px-2 py-1.5 text-[10px]' : 'min-h-11 min-w-40 gap-3 px-3 py-2 text-sm'
         } ${
           darkMode
-            ? 'border-[#67445F] bg-[#302338] text-[#FCE7F3]'
+            ? 'border-[#435248] bg-[#28342C] text-[#DDE9DE]'
             : 'border-gray-300 bg-white text-gray-800'
         }`}
         aria-label={label}
@@ -812,7 +823,7 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
           className={`absolute right-0 z-[100] mt-2 rounded-xl border p-3 shadow-xl ${
             compact ? 'w-56' : 'w-64'
           } ${
-            darkMode ? 'border-[#67445F] bg-[#26263B]' : 'border-gray-200 bg-white'
+            darkMode ? 'border-[#435248] bg-[#25332A]' : 'border-gray-200 bg-white'
           }`}
           role="dialog"
           aria-label={label}
@@ -864,10 +875,10 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
                     compact ? 'py-1.5 text-xs' : 'py-2 text-sm'
                   } ${
                     monthValue === selectedMonthValue
-                      ? 'bg-[#8F65FF] text-white'
+                      ? 'bg-[#315B45] text-white'
                       : darkMode
                         ? 'text-slate-200 hover:bg-white/10'
-                        : 'text-gray-700 hover:bg-violet-50'
+                        : 'text-gray-700 hover:bg-[#F3F6F3]'
                   }`}
                 >
                   {name.slice(0, 3)}
@@ -2578,12 +2589,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
 
   const cardSurfaceStyle = darkMode
     ? {
-        background: 'linear-gradient(135deg, rgba(255,117,195,0.08) 0%, rgba(143,101,255,0.06) 100%)',
+        background: 'linear-gradient(135deg, rgba(62,115,87,0.08) 0%, rgba(185,109,135,0.06) 100%)',
         border: `1px solid ${THEME.dark.border}`,
       }
     : {
-        background: 'linear-gradient(135deg, #FFF5FB 0%, #FAF5FF 100%)',
-        border: '1px solid #E8C4F0',
+        background: 'linear-gradient(135deg, #FFFFFF 0%, #F7FAF7 100%)',
+        border: `1px solid ${THEME.light.border}`,
       };
 
   const FormCard = ({ children }) => (
@@ -2616,8 +2627,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           <button
             type="button"
             onClick={onAdd}
-            className="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 text-[#9D174D] transition hover:bg-[#FBCFE8]"
-            style={{ backgroundColor: '#FCE7F3' }}
+            className="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 text-[#315B45] transition hover:bg-[#E1EFE5]"
+            style={{ backgroundColor: '#EDF4EE' }}
           >
             <Plus size={16} />
             Add New
@@ -2632,7 +2643,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       <button
         onClick={onEdit}
         className="p-1.5 rounded-lg hover:opacity-80"
-        style={{ color: THEME.accentPurple, backgroundColor: darkMode ? 'rgba(143,101,255,0.15)' : '#F3EEFF' }}
+        style={{ color: THEME.accentPurple, backgroundColor: darkMode ? 'rgba(100,125,154,0.18)' : '#EFF3F7' }}
       >
         <Edit size={14} />
       </button>
@@ -2871,7 +2882,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                               : 'truncate'
                           }`}>{row[getColumnKey(col)]}</span>
                           {getColumnKey(col).toLowerCase() === updatedColumn && isRecordEdited(row._raw) && (
-                            <span className="inline-flex max-w-full items-center justify-center rounded-full bg-pink-100 px-1.5 py-0.5 text-center text-[9px] font-semibold text-pink-700">
+                            <span className="inline-flex max-w-full items-center justify-center rounded-full bg-[#FBEAF0] px-1.5 py-0.5 text-center text-[9px] font-semibold text-[#70455A]">
                               Updated
                             </span>
                           )}
@@ -2910,7 +2921,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       }`}
       style={{
         background: darkMode ? THEME.dark.sidebar : THEME.light.sidebarGradient,
-        borderColor: darkMode ? THEME.dark.border : 'rgba(255, 255, 255, 0.35)',
+        borderColor: darkMode ? THEME.dark.border : THEME.light.border,
         overflow: 'visible',
       }}
     >
@@ -2956,12 +2967,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               title={!isExpanded ? `${label}${badge ? ` (${badge} new)` : ''}` : undefined}
               aria-label={badge ? `${label}, ${badge} unread` : label}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative flex w-full flex-shrink-0 items-center rounded-2xl transition-all ${
+              className={`relative flex w-full flex-shrink-0 items-center rounded-xl transition-all ${
                 isExpanded ? 'gap-3 px-4 py-2.5 text-base font-medium' : 'justify-center px-0 py-2.5 text-base font-medium'
               }`}
               style={
                 isActive
-                  ? { background: THEME.accentGradient, color: '#FFFFFF', boxShadow: '0 4px 14px rgba(143, 101, 255, 0.35)' }
+                  ? { backgroundColor: THEME.light.navActive, color: THEME.light.navActiveText, boxShadow: `inset 3px 0 0 ${THEME.light.navActiveBorder}` }
                   : { color: darkMode ? THEME.dark.muted : THEME.light.text }
               }
               onMouseEnter={(event) => {
@@ -2972,7 +2983,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               }}
             >
               {isActive && isExpanded && (
-                <span className="absolute left-1.5 top-2 bottom-2 w-1 rounded-full bg-white/85" aria-hidden="true" />
+                <span className="absolute left-1.5 top-2 bottom-2 w-1 rounded-full" style={{ backgroundColor: THEME.light.navActiveBorder }} aria-hidden="true" />
               )}
               <Icon size={26} strokeWidth={2.2} className="flex-shrink-0" />
               {isExpanded && <span className="truncate text-left leading-snug">{label}</span>}
@@ -2997,12 +3008,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               setSettingsExpanded((expanded) => !expanded);
             }}
             aria-expanded={settingsExpanded}
-            className={`relative flex w-full flex-shrink-0 items-center rounded-2xl transition-all ${
+            className={`relative flex w-full flex-shrink-0 items-center rounded-xl transition-all ${
               isExpanded ? 'gap-3 px-4 py-3 text-[17px] font-semibold' : 'justify-center px-0 py-3 text-[17px] font-semibold'
             }`}
             style={
               ['users', 'activityLogs'].includes(activeTab)
-                ? { background: THEME.accentGradient, color: '#FFFFFF', boxShadow: '0 4px 14px rgba(143, 101, 255, 0.35)' }
+                ? { backgroundColor: THEME.light.navActive, color: THEME.light.navActiveText, boxShadow: `inset 3px 0 0 ${THEME.light.navActiveBorder}` }
                 : { color: darkMode ? THEME.dark.muted : THEME.light.text }
             }
             title={!isExpanded ? 'Settings' : undefined}
@@ -3017,7 +3028,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
             )}
           </button>
           {isExpanded && settingsExpanded && (
-            <div className="ml-8 space-y-1 border-l border-[#E8DCEF] pl-2">
+            <div className="ml-8 space-y-1 border-l pl-2" style={{ borderColor: darkMode ? THEME.dark.border : THEME.light.border }}>
               {[
                 { id: 'users', label: 'BHW Accounts', icon: Users },
                 { id: 'activityLogs', label: 'Activity Logs', icon: ClipboardList, badge: unreadActivityLogCount },
@@ -3032,13 +3043,10 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                       if (id === 'activityLogs') markActivityLogsRead();
                     }}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${
-                      isActive
-                        ? 'bg-violet-100 text-violet-800'
-                        : darkMode
-                          ? 'text-slate-300 hover:bg-white/5'
-                          : 'text-gray-700 hover:bg-white/60'
+                    className={`relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${
+                      isActive ? 'shadow-sm' : darkMode ? 'text-slate-300 hover:bg-white/5' : 'text-gray-700 hover:bg-white/60'
                     }`}
+                    style={isActive ? { backgroundColor: THEME.light.navActive, color: THEME.light.navActiveText } : undefined}
                   >
                     <Icon size={18} className="shrink-0" />
                     <span className="truncate">{label}</span>
@@ -3076,7 +3084,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
 
   const OverviewCard = ({ icon: Icon, label, value, accent, tint, trend }) => (
     <div
-      className="relative flex min-h-[104px] min-w-0 items-center overflow-hidden rounded-2xl border px-3 py-3 shadow-sm"
+      className="relative flex min-h-[104px] min-w-0 items-center overflow-hidden rounded-2xl border px-3 py-3 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg"
       style={{
         background: `linear-gradient(135deg, #FFFFFF 0%, ${tint} 100%)`,
         borderColor: `${accent}30`,
@@ -3113,11 +3121,11 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   const dashCardClass = 'rounded-3xl p-5';
   const dashCardStyle = darkMode
     ? {
-        backgroundColor: THEME.dark.card,
-        border: `1px solid ${THEME.dark.border}`,
+        backgroundColor: '#302338',
+        border: '1px solid #67445F',
       }
     : {
-        background: 'linear-gradient(135deg, #FFF5FB 0%, #FAF5FF 100%)',
+        background: 'linear-gradient(135deg, #FFFFFF 0%, #F7FAF7 100%)',
         border: `1px solid ${THEME.light.border}`,
       };
   const titleColor = darkMode ? THEME.dark.text : THEME.light.text;
@@ -3143,15 +3151,15 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           Overview
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <OverviewCard icon={Home} label="TOTAL HOUSEHOLDS" value={stats.totalHouseholds} accent="#7048E8" tint="#F1EDFF" trend={stats.trends.totalHouseholds} />
-          <OverviewCard icon={Heart} label="PREGNANT WOMEN" value={stats.pregnantWomen} accent="#D94E9F" tint="#FFF0F7" trend={stats.trends.pregnantWomen} />
-          <OverviewCard icon={Baby} label="CHILDREN (0-5)" value={stats.childrenUnderFive} accent="#35AFC1" tint="#E9FAFC" trend={stats.trends.childrenUnderFive} />
-          <OverviewCard icon={FileText} label="TOTAL RECORDS" value={stats.totalRecords} accent="#E99A45" tint="#FFF5E9" trend={stats.trends.totalRecords} />
+          <OverviewCard icon={Home} label="TOTAL HOUSEHOLDS" value={stats.totalHouseholds} accent="#4A90E2" tint="#EAF4FF" trend={stats.trends.totalHouseholds} />
+          <OverviewCard icon={Heart} label="PREGNANT WOMEN" value={stats.pregnantWomen} accent="#B76E87" tint="#F8EEF1" trend={stats.trends.pregnantWomen} />
+          <OverviewCard icon={Baby} label="CHILDREN (0-5)" value={stats.childrenUnderFive} accent="#478E91" tint="#EAF4F3" trend={stats.trends.childrenUnderFive} />
+          <OverviewCard icon={FileText} label="TOTAL RECORDS" value={stats.totalRecords} accent="#B1854B" tint="#F5F0E7" trend={stats.trends.totalRecords} />
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-6 min-h-[250px] rounded-3xl p-4" style={dashCardStyle}>
+        <div className="lg:col-span-6 min-h-[250px] rounded-3xl p-4 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg" style={dashCardStyle}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-base font-bold" style={{ color: titleColor }}>
               New vs. Repeat Malnutrition Cases
@@ -3215,7 +3223,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           </div>
         </div>
 
-        <div className={`lg:col-span-6 ${dashCardClass}`} style={dashCardStyle}>
+        <div className={`lg:col-span-6 ${dashCardClass} transition-all duration-200 hover:-translate-y-1 hover:shadow-lg`} style={dashCardStyle}>
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-base font-bold" style={{ color: titleColor }}>
               Top 10 Puroks by Households — {new Date(
@@ -3235,12 +3243,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                 return (
                   <div key={name} className="grid grid-cols-[3.25rem_minmax(0,1fr)_1rem] items-center gap-2 text-[11px]">
                     <span className="truncate" style={{ color: chartMutedColor }}>{name}</span>
-                    <div className="h-2 overflow-hidden rounded-full bg-purple-100">
+                    <div className="h-2 overflow-hidden rounded-full bg-[#E3ECE5]">
                       <div
                         className="h-full rounded-full"
                         style={{
                           width: `${(value / maxPurokHouseholdCount) * 100}%`,
-                          backgroundColor: THEME.accentPurple,
+                          backgroundColor: '#7FB5E1',
                         }}
                       />
                     </div>
@@ -3253,7 +3261,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         </div>
       </div>
 
-      <div className={`${dashCardClass} p-6`} style={dashCardStyle}>
+      <div className={`${dashCardClass} p-6 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg`} style={dashCardStyle}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <p className="text-sm font-bold" style={{ color: titleColor }}>
             Total Vulnerable Demographics Trend
@@ -3264,8 +3272,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               <select
                 value={monthlyTrendYear}
                 onChange={(event) => setMonthlyTrendYear(event.target.value)}
-                className={`min-h-12 min-w-44 appearance-none rounded-xl border bg-white py-2 pl-3.5 pr-10 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-300 ${
-                  darkMode ? 'border-[#67445F] bg-[#302338] text-[#FCE7F3]' : 'border-gray-300 text-gray-800'
+                className={`min-h-12 min-w-44 appearance-none rounded-xl border bg-white py-2 pl-3.5 pr-10 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${
+                  darkMode ? 'border-[#435248] bg-[#28342C] text-[#DDE9DE]' : 'border-gray-300 text-gray-800'
                 }`}
                 aria-label="Choose line chart year"
               >
@@ -3297,14 +3305,14 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={monthlyTrendData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={darkMode ? '#554153' : '#f0f0f0'} vertical={false} />
-                <XAxis dataKey="month" interval={0} tick={{ fontSize: 12, fill: darkMode ? '#D8C8D6' : '#9ca3af' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: darkMode ? '#D8C8D6' : '#9ca3af' }} axisLine={false} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={darkMode ? '#36463B' : '#f0f0f0'} vertical={false} />
+                <XAxis dataKey="month" interval={0} tick={{ fontSize: 12, fill: darkMode ? '#B0BDB3' : '#9ca3af' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: darkMode ? '#B0BDB3' : '#9ca3af' }} axisLine={false} tickLine={false} />
                 <Tooltip
                   formatter={(value, name) => [value, name]}
                   contentStyle={{
                     borderRadius: '12px',
-                    border: `1px solid ${darkMode ? '#67445F' : '#E8DCEF'}`,
+                    border: `1px solid ${darkMode ? '#435248' : '#DDE6DE'}`,
                     backgroundColor: '#FFFFFF',
                     color: titleColor,
                     boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
@@ -3320,7 +3328,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         </div>
       </div>
 
-      <div id="admin-map-section" className={dashCardClass} style={dashCardStyle}>
+      <div id="admin-map-section">
         <InteractiveMapComponent
           darkMode={darkMode}
           onPurokResidents={handlePurokResidents}
@@ -4285,7 +4293,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     documents: 'Documents',
     tasks: 'Tasks',
     activityLogs: 'Activity Logs',
-    users: 'BHW Accounts',
+    users: 'BHW Account Management',
   };
 
   const AdminCategoryForm = adminFormCategory ? getCategoryForm(adminFormCategory) : null;
@@ -4294,28 +4302,45 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     <div
       data-form-field-progression
       className={`min-h-screen w-full p-2 sm:p-4 md:p-6 ${darkMode ? 'dark' : ''}`}
-      style={{ background: darkMode ? THEME.dark.page : THEME.light.pageGradient }}
+      style={{
+        backgroundColor: darkMode ? THEME.dark.page : THEME.light.page,
+        backgroundImage: darkMode
+          ? 'none'
+          : 'linear-gradient(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.22)), url("/pink-spring-park-background.jpg")',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+        backgroundAttachment: 'fixed',
+      }}
     >
       <FormFieldProgression />
       <div
         className="flex min-w-0 w-full rounded-[2rem] overflow-hidden h-[calc(100vh-3rem)] max-h-[calc(100vh-3rem)] relative"
         style={{
-          background: darkMode ? THEME.dark.page : THEME.light.pageGradient,
-          boxShadow: darkMode ? '0 8px 40px rgba(0,0,0,0.35)' : '0 8px 40px rgba(143, 101, 255, 0.12)',
+          background: darkMode ? THEME.dark.page : 'rgba(255, 255, 255, 0.18)',
+          boxShadow: darkMode ? '0 8px 40px rgba(0,0,0,0.35)' : '0 8px 36px rgba(34, 56, 42, 0.10)',
         }}
       >
         <Sidebar />
         <main
           className="flex min-w-0 flex-1 flex-col overflow-hidden"
           style={{
-            backgroundColor: darkMode ? THEME.dark.page : THEME.light.main,
+            backgroundColor: darkMode
+              ? THEME.dark.page
+              : activeTab === 'dashboard'
+                ? 'rgba(255, 255, 255, 0.12)'
+                : 'rgba(255, 255, 255, 0.48)',
             backgroundImage: darkMode
               ? 'none'
-              : 'radial-gradient(circle at 80% 0%, rgba(255, 117, 195, 0.08) 0%, transparent 45%), radial-gradient(circle at 0% 100%, rgba(143, 101, 255, 0.07) 0%, transparent 40%)',
+              : 'radial-gradient(circle at 80% 0%, rgba(185, 109, 135, 0.055) 0%, transparent 45%), radial-gradient(circle at 0% 100%, rgba(62, 115, 87, 0.06) 0%, transparent 40%)',
           }}
         >
           <AdminHeader
             title={pageTitles[activeTab]}
+            subtitle={activeTab === 'users'
+              ? 'Create and manage Barangay Health Worker (BHW) credentials, assigned puroks, and account statuses.'
+              : ''}
+            titleUppercase={activeTab !== 'users'}
             activeTab={activeTab}
             darkMode={darkMode}
             searchTerm={searchTerm}

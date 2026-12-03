@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
+import { ADMIN_ACTION_GRADIENT } from '../utils/nutriGridTheme';
 import {
   Plus,
   Search,
@@ -334,7 +335,7 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
               type="submit"
               disabled={busy}
               className="rounded-xl px-5 py-2.5 text-sm font-bold text-white shadow-md disabled:opacity-60"
-              style={{ background: 'linear-gradient(90deg,#8F65FF,#D94E9F)' }}
+              style={{ background: ADMIN_ACTION_GRADIENT }}
             >
               {busy ? 'Creating…' : 'Create Account'}
             </button>
@@ -685,7 +686,7 @@ function ViewBhwModal({
                     onClick={() => void saveProfile()}
                     disabled={savingProfile}
                     className="inline-flex h-11 items-center justify-center rounded-xl px-5 text-xs font-extrabold uppercase tracking-wide text-white disabled:opacity-50"
-                    style={{ background: 'linear-gradient(90deg,#8F65FF,#D94E9F)' }}
+                    style={{ background: ADMIN_ACTION_GRADIENT }}
                   >
                     {savingProfile ? 'SAVING…' : 'SAVE DETAILS'}
                   </button>
@@ -723,7 +724,7 @@ function ViewBhwModal({
                         onClick={() => void savePurok()}
                         disabled={savingProfile || !isValidPurok(assignedPurok)}
                         className="h-11 shrink-0 rounded-xl px-5 text-xs font-extrabold uppercase tracking-wide text-white disabled:opacity-50"
-                        style={{ background: 'linear-gradient(90deg,#8F65FF,#D94E9F)' }}
+                        style={{ background: ADMIN_ACTION_GRADIENT }}
                       >
                         {savingProfile ? 'UPDATING…' : 'UPDATE PUROK'}
                       </button>
@@ -962,19 +963,13 @@ export default function BhwAccountsPage({ darkMode }) {
   );
 
   return (
-    <section className="mt-4 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className={`text-2xl font-extrabold ${darkMode ? 'text-white' : 'text-gray-900'}`}>BHW Account Management</h2>
-          <p className="text-sm text-gray-500">
-            Create and manage Barangay Health Worker (BHW) credentials, assigned puroks, and account statuses.
-          </p>
-        </div>
+    <section className="space-y-4">
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => setShowCreate(true)}
           className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-md hover:opacity-95"
-          style={{ background: 'linear-gradient(90deg,#8F65FF,#D94E9F)' }}
+          style={{ background: ADMIN_ACTION_GRADIENT }}
         >
           <Plus size={16} /> Create BHW Account
         </button>
