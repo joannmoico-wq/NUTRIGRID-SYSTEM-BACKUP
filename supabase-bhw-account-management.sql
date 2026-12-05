@@ -178,6 +178,28 @@ create table if not exists public.bhw_account_deletion_requests (
   reviewed_at timestamptz
 );
 
+update public.bhw_account_deletion_requests
+set id = gen_random_uuid()
+where id is null;
+
+alter table public.bhw_account_deletion_requests
+  alter column id set default gen_random_uuid(),
+  alter column id set not null;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.bhw_account_deletion_requests'::regclass
+      and contype = 'p'
+  ) then
+    alter table public.bhw_account_deletion_requests
+      add constraint bhw_account_deletion_requests_pkey primary key (id);
+  end if;
+end
+$$;
+
 create unique index if not exists bhw_account_deletion_requests_one_active_per_user_idx
   on public.bhw_account_deletion_requests (user_id)
   where status in ('pending', 'processing');

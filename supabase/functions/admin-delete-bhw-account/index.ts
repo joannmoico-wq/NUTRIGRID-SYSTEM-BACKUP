@@ -145,6 +145,12 @@ Deno.serve(async (request: Request) => {
     }
 
     if (!deletionRequest) return jsonResponse(400, { error: 'The deletion request could not be resolved.' });
+    if (!isUuid(deletionRequest.id)) {
+      return jsonResponse(500, { error: 'This deletion request is missing a valid request ID. Refresh and retry.' });
+    }
+    if (!isUuid(deletionRequest.user_id)) {
+      return jsonResponse(500, { error: 'This deletion request is missing a valid BHW account ID. Refresh and retry.' });
+    }
     requestId = deletionRequest.id;
     const { data: targetProfile, error: targetProfileError } = await adminClient
       .from('profiles')
