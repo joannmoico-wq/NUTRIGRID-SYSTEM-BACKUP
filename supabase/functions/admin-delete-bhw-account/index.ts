@@ -12,9 +12,27 @@ const jsonResponse = (status: number, body: Record<string, unknown>) =>
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
 
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string' &&
+    error.message.trim()
+  ) {
+    return error.message;
+  }
+  return 'Could not delete the BHW account.';
+}
+
 const isUuid = (value: unknown) =>
   typeof value === 'string' &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+
+const isRequestId = (value: unknown) =>
+  (typeof value === 'string' && value.trim().length > 0 && value.length <= 128) ||
+  (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -63,11 +81,12 @@ Deno.serve(async (request: Request) => {
 
     let deletionRequest: { id: string; user_id: string; status: string } | null = null;
     if (payload.request_id !== undefined) {
-      if (!isUuid(payload.request_id)) return jsonResponse(400, { error: 'The deletion request ID is invalid.' });
+      if (!isRequestId(payload.request_id)) return jsonResponse(400, { error: 'The deletion request ID is invalid.' });
+      const requestIdValue = String(payload.request_id).trim();
       const { data, error } = await adminClient
         .from('bhw_account_deletion_requests')
         .select('id, user_id, status')
-        .eq('id', payload.request_id)
+        .eq('id', requestIdValue)
         .eq('status', 'pending')
         .maybeSingle();
       if (error) throw error;
@@ -203,7 +222,7 @@ Deno.serve(async (request: Request) => {
       if (releaseError) console.error('Could not release the BHW deletion request for retry:', releaseError);
     }
     return jsonResponse(500, {
-      error: error instanceof Error ? error.message : 'Could not delete the BHW account.',
+      error: getErrorMessage(error),
     });
   }
 });

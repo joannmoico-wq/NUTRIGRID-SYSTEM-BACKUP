@@ -15,7 +15,7 @@ alter table public.profiles
   add column if not exists created_by_user_id uuid references auth.users(id) on delete set null;
 
 grant select, insert, delete on public.profiles to service_role;
-grant select, insert on public.allowed_emails to service_role;
+grant select, insert, delete on public.allowed_emails to service_role;
 
 do $$
 declare
@@ -186,6 +186,7 @@ create index if not exists bhw_account_deletion_requests_pending_created_idx
 
 alter table public.bhw_account_deletion_requests enable row level security;
 revoke all on public.bhw_account_deletion_requests from public, anon, authenticated;
+grant select, insert, update on public.bhw_account_deletion_requests to service_role;
 
 create or replace function public.get_pending_bhw_account_deletion_requests()
 returns table (
