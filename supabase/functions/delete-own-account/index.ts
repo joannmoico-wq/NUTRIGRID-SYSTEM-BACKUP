@@ -13,6 +13,20 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string' &&
+    error.message.trim()
+  ) {
+    return error.message;
+  }
+  return 'Could not create the account deletion request.';
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405);
@@ -97,7 +111,7 @@ Deno.serve(async (request) => {
   } catch (error) {
     console.error('Could not create the BHW account deletion request:', error);
     return jsonResponse({
-      error: error instanceof Error ? error.message : 'Could not create the account deletion request.',
+      error: getErrorMessage(error),
     }, 500);
   }
 });
