@@ -190,6 +190,11 @@ function isAdminDataCacheFresh(userId) {
   }
 }
 
+function isCanonicalUuid(value) {
+  return typeof value === 'string' &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
 function markAdminDataCacheFresh(userId) {
   try {
     localStorage.setItem(
@@ -1671,8 +1676,23 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     setDeletionConfirmationBusy(true);
     setDeletionConfirmationError('');
     try {
+      let userId = deletionRequestTarget.user_id;
+      if (!isCanonicalUuid(userId)) {
+        const { data: requests, error: requestsError } = await supabase.rpc(
+          'get_pending_bhw_account_deletion_requests'
+        );
+        if (requestsError) throw requestsError;
+        const latestRequest = Array.isArray(requests)
+          ? requests.find((request) => request.id === deletionRequestTarget.id)
+          : null;
+        userId = latestRequest?.user_id;
+      }
+      if (!isCanonicalUuid(userId)) {
+        throw new Error('This pending request is missing a valid BHW account ID. Refresh Admin and try again.');
+      }
+
       const { data, error } = await supabase.functions.invoke('admin-delete-bhw-account', {
-        body: { user_id: deletionRequestTarget.user_id },
+        body: { user_id: userId },
       });
       if (error) {
         let errorMessage = error.message || 'The deletion request could not be completed.';
