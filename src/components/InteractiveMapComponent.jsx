@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { calculateWhoGrowthStatuses } from '../utils/childGrowth';
 import { normalizeEnvironmentalPurokName, normalizePurokName, PUROK_OPTIONS } from '../utils/purok';
+import { ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
 
 const COLORS = {
   green: '#22c55e',
@@ -622,8 +623,10 @@ const InteractiveMapComponent = ({
     : [];
 
   return (
-    <div className={`space-y-6 rounded-3xl border p-3 shadow-xl shadow-[#D94E9F]/10 backdrop-blur-sm sm:p-5 ${
-      darkMode ? 'border-[#67445F] bg-[#302338]' : 'border-white/50 bg-white/10'
+    <div className={`space-y-6 rounded-3xl border p-3 backdrop-blur-sm sm:p-5 ${
+      darkMode
+        ? `border-[#67445F] bg-[#302338] ${ADMIN_CARD_LIFT_CLASSES}`
+        : 'border-white/50 bg-white/10 shadow-xl shadow-[#D94E9F]/10'
     }`}>
       <style>{`
         .nutrigrid-map-summary, .nutrigrid-map-landmark { background: transparent; border: 0; }
@@ -656,10 +659,10 @@ const InteractiveMapComponent = ({
                   setSelectedPurokId(null);
                 }}
                 className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${
-                  darkMode
-                    ? 'border-[#E9C9E1] bg-gradient-to-r from-[#F5DDF2] to-[#F3D5E9] text-[#713D65] hover:from-[#F1D2EA] hover:to-[#EFCBE0]'
-                    : mapMode === mode
-                      ? 'border-[#D94E9F] bg-gradient-to-r from-[#F0A0D4] to-[#D94E9F] text-white'
+                  mapMode === mode
+                    ? 'border-[#D94E9F] bg-gradient-to-r from-[#F0A0D4] to-[#D94E9F] text-white shadow-md'
+                    : darkMode
+                      ? 'border-[#E9C9E1] bg-gradient-to-r from-[#F5DDF2] to-[#F3D5E9] text-[#713D65] hover:from-[#F1D2EA] hover:to-[#EFCBE0]'
                       : 'border-[#E8C4F0] bg-white text-gray-700 hover:bg-[#FFF5FB]'
                 }`}
                 aria-current={mapMode === mode ? 'true' : undefined}

@@ -16,8 +16,9 @@ import { Plus, Trash2, Calendar, MapPin, Flag, X, Edit } from 'lucide-react';
 import TaskIcon from './TaskIcon';
 import ConfirmActionDialog from './ConfirmActionDialog';
 import MonthYearPicker from './MonthYearPicker';
+import SegmentedToggle from './SegmentedToggle';
 import { TASK_PUROK_OPTIONS } from '../utils/purok';
-import { ADMIN_ACTION_GRADIENT } from '../utils/nutriGridTheme';
+import { ADMIN_ACTION_GRADIENT, ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
 
 const PRIORITIES = ['High', 'Normal', 'Low'];
 const FILTERS = ['All', 'Overdue', 'Pending', 'In Progress', 'Completed'];
@@ -446,7 +447,7 @@ export default function AdminTasks({
       ? 'border-[#67445F] bg-[#302338] text-white placeholder:text-slate-400'
       : 'border-[#E8DCEF] bg-white text-gray-800'
   }`;
-  const mutedTextClass = darkMode ? 'text-slate-300' : 'text-gray-600';
+  const mutedTextClass = darkMode ? 'text-white/90' : 'text-gray-600';
   const modalClass = darkMode
     ? 'border border-[#67445F] bg-[#2B2038] text-white'
     : 'bg-white text-gray-900';
@@ -455,25 +456,17 @@ export default function AdminTasks({
     <div className={`space-y-5 ${darkMode ? 'text-slate-100' : 'text-gray-900'}`}>
       {/* Header row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2 overflow-x-auto">
-          {FILTERS.map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => setFilter(f)}
-              className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition ${
-                filter === f
-                  ? 'text-white shadow-md ring-2 ring-pink-200'
-                  : darkMode
-                    ? 'border border-[#67445F] bg-[#302338] text-slate-200 hover:bg-[#392A45]'
-                    : 'border border-[#E8DCEF] bg-white text-gray-600 hover:bg-purple-50'
-              }`}
-              style={filter === f ? { background: ADMIN_ACTION_GRADIENT } : {}}
-            >
-              {f.toUpperCase()} <span className="opacity-75">· {counts[f]}</span>
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          ariaLabel="Filter tasks by status"
+          options={FILTERS.map((filterName) => ({
+            value: filterName,
+            label: filterName.toUpperCase(),
+            count: counts[filterName],
+          }))}
+          value={filter}
+          onChange={setFilter}
+          theme={darkMode ? 'dark' : 'light'}
+        />
         <button
           type="button"
           onClick={() => { setShowForm(true); void load(); }}
@@ -520,7 +513,7 @@ export default function AdminTasks({
       {/* Task grid */}
       {visible.length === 0 ? (
         <div className={`rounded-3xl border-2 border-dashed p-12 text-center ${
-          darkMode ? 'border-[#67445F] bg-[#2B2038]' : 'border-[#E8C4F0] bg-white/60'
+          darkMode ? `border-white/40 bg-[#353A4C] ${ADMIN_CARD_LIFT_CLASSES}` : 'border-[#E8C4F0] bg-white/60'
         }`}>
           <TaskIcon size={48} className="mx-auto text-[#8F65FF]/70" />
           <p className={`mt-3 font-semibold ${darkMode ? 'text-white' : 'text-gray-700'}`}>No tasks here yet</p>
@@ -534,10 +527,10 @@ export default function AdminTasks({
             return (
               <article
                 key={t.task_id}
-                className={`group relative flex min-h-[21rem] flex-col rounded-3xl border p-6 shadow-lg shadow-[#D94E9F]/10 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-[#D94E9F]/20 ${
+                className={`group relative flex min-h-[21rem] flex-col rounded-3xl border p-6 ${
                   darkMode
-                    ? 'border-[#67445F] bg-[#2B2038] hover:shadow-black/30'
-                    : 'border-white/60 bg-white/35 backdrop-blur-sm hover:bg-white/45 hover:shadow-[#E8C4F0]/40'
+                    ? `border-white/25 bg-[#353A4C] ${ADMIN_CARD_LIFT_CLASSES}`
+                    : 'border-white/60 bg-white/35 shadow-lg shadow-[#D94E9F]/10 backdrop-blur-sm transition-all duration-200 hover:-translate-y-1 hover:bg-white/45 hover:shadow-xl hover:shadow-[#E8C4F0]/40'
                 }`}
               >
               <div className="mb-3 flex items-start justify-between gap-2">
@@ -557,7 +550,7 @@ export default function AdminTasks({
                 <p className={`mt-1 line-clamp-2 text-sm ${mutedTextClass}`}>{t.description}</p>
               )}
 
-              <div className={`mt-5 border-t pt-4 ${darkMode ? 'border-[#67445F]' : 'border-slate-100'}`} />
+              <div className={`mt-5 border-t pt-4 ${darkMode ? 'border-white/30' : 'border-slate-100'}`} />
               <div className={`space-y-2 text-sm uppercase ${mutedTextClass}`}>
                 <p className="flex items-center gap-1.5">
                   <span className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-[#8F65FF] to-[#FF75C3] text-[10px] font-bold text-white">
@@ -576,7 +569,7 @@ export default function AdminTasks({
               </div>
 
               <div className={`mt-auto flex min-h-14 items-center justify-between gap-2 border-t pt-3 ${
-                darkMode ? 'border-[#67445F]' : 'border-slate-100'
+                darkMode ? 'border-white/30' : 'border-slate-100'
               }`}>
                 <div>
                   {overdue && (

@@ -517,6 +517,7 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
           <input
             type="number"
             required
+            min="0"
             value={formData.total_hh}
             onChange={(e) => setFormData({...formData, total_hh: e.target.value})}
             className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"
@@ -530,6 +531,7 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
         <input
           type="number"
           required
+          min="0"
           value={formData.total_families}
           onChange={(e) => setFormData({...formData, total_families: e.target.value})}
           className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"

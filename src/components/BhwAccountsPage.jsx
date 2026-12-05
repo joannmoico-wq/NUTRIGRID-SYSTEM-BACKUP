@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
-import { ADMIN_ACTION_GRADIENT } from '../utils/nutriGridTheme';
+import { ADMIN_ACTION_GRADIENT, ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
 import {
   Plus,
   Search,
@@ -112,7 +112,9 @@ function StatCard({ label, value, hint, hintColor, icon: Icon, iconBg, iconColor
   return (
     <div
       className={`flex min-h-44 flex-col items-center justify-center rounded-2xl border px-4 py-5 text-center ${
-        darkMode ? 'border-[#333348] bg-[#26263B]' : 'border-[#E8DCEF] bg-white'
+        darkMode
+          ? `border-[#333348] bg-[#26263B] ${ADMIN_CARD_LIFT_CLASSES}`
+          : 'border-[#E8DCEF] bg-white'
       }`}
     >
       <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-full" style={{ background: iconBg }}>
@@ -562,7 +564,7 @@ function ViewBhwModal({
 
         <div className="space-y-5 p-4 sm:p-7">
           <header className={`flex flex-wrap items-center gap-4 rounded-3xl border p-5 sm:p-6 ${
-            darkMode ? 'border-[#333348] bg-[#302338]' : 'border-[#F0EAF5] bg-gradient-to-r from-[#FFF5F8] to-white'
+            darkMode ? `border-[#333348] bg-[#302338] ${ADMIN_CARD_LIFT_CLASSES}` : 'border-[#F0EAF5] bg-gradient-to-r from-[#FFF5F8] to-white'
           }`}>
             <span className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-violet-600 to-pink-500 text-2xl font-extrabold text-white shadow-md">
               {initials(account.fullName)}
@@ -630,7 +632,7 @@ function ViewBhwModal({
           )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <section className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`} aria-label="Personal and contact details">
+            <section className={`rounded-3xl border p-5 sm:p-6 ${panelClass} ${darkMode ? ADMIN_CARD_LIFT_CLASSES : ''}`} aria-label="Personal and contact details">
               <div className={`mb-3 flex items-center justify-between border-b pb-3 ${
                 darkMode ? 'border-[#414156]' : 'border-[#F0EAF5]'
               }`}>
@@ -694,7 +696,7 @@ function ViewBhwModal({
               )}
             </section>
 
-            <section className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`} aria-label="Credentials, purok and audit metadata">
+            <section className={`rounded-3xl border p-5 sm:p-6 ${panelClass} ${darkMode ? ADMIN_CARD_LIFT_CLASSES : ''}`} aria-label="Credentials, purok and audit metadata">
               <div className={`mb-3 flex items-center justify-between border-b pb-3 ${
                 darkMode ? 'border-[#414156]' : 'border-[#F0EAF5]'
               }`}>
@@ -740,7 +742,7 @@ function ViewBhwModal({
             </section>
           </div>
 
-          <section className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`} aria-label="BHW activity summary">
+          <section className={`rounded-3xl border p-5 sm:p-6 ${panelClass} ${darkMode ? ADMIN_CARD_LIFT_CLASSES : ''}`} aria-label="BHW activity summary">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold uppercase tracking-wide">NutriGrid Encoding & Activity Summary</h3>
               <p className="text-xs text-gray-400">Historical records remain linked to this user ID</p>
@@ -755,7 +757,9 @@ function ViewBhwModal({
                 <div
                   key={metric.label}
                   className={`flex min-h-32 flex-col items-center justify-center rounded-2xl border p-4 text-center ${
-                    darkMode ? 'border-[#414156] bg-[#302338]' : 'border-[#F0EAF5] bg-[#FCFAFD]'
+                    darkMode
+                      ? `border-[#414156] bg-[#302338] ${ADMIN_CARD_LIFT_CLASSES}`
+                      : 'border-[#F0EAF5] bg-[#FCFAFD]'
                   }`}
                 >
                   <p className={`flex min-h-10 items-center justify-center text-center text-sm font-bold uppercase leading-snug tracking-wide ${darkMode ? 'text-slate-200' : 'text-gray-600'}`}>
@@ -1008,7 +1012,7 @@ export default function BhwAccountsPage({ darkMode }) {
         />
       </div>
 
-      <div className={`overflow-hidden rounded-2xl border ${panel}`}>
+      <div className={`overflow-hidden rounded-2xl border ${panel} ${darkMode ? ADMIN_CARD_LIFT_CLASSES : ''}`}>
         <div className="flex flex-wrap items-center gap-3 p-4">
           <label className="relative min-w-[14rem] flex-1 sm:max-w-md">
             <span className="sr-only">Search BHW accounts</span>

@@ -12,6 +12,8 @@ import {
   List, 
   Menu,
   X,
+  Eye,
+  EyeOff,
   AlertCircle,
   CheckCircle,
   Bell,
@@ -2182,38 +2184,45 @@ const HomeScreen = ({
                   className="fixed inset-0 z-40 cursor-default bg-transparent"
                   aria-label="Close profile menu"
                 />
-                <div
-                  role="menu"
-                  aria-label="Profile menu"
-                  className="absolute right-0 top-12 z-50 w-48 overflow-hidden rounded-2xl border border-gray-100 bg-white p-2 text-gray-800 shadow-xl"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      setActiveView('profile');
-                    }}
-                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold uppercase hover:bg-gray-100"
-                  >
-                    <User size={17} aria-hidden="true" />
-                    Profile
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      onLogout();
-                    }}
-                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold uppercase text-red-700 hover:bg-red-50"
-                  >
-                    <LogOut size={17} aria-hidden="true" />
-                    Sign out
-                  </button>
-                </div>
               </>
             )}
+            <div
+              role="menu"
+              aria-label="Profile menu"
+              aria-hidden={!showProfileMenu}
+              className={`absolute right-0 top-12 z-50 w-48 origin-top-right overflow-hidden rounded-2xl border border-gray-100 bg-white p-2 text-gray-800 shadow-xl transition-all duration-300 ease-out motion-reduce:transition-none ${
+                showProfileMenu
+                  ? 'visible translate-y-0 scale-100 opacity-100'
+                  : 'pointer-events-none invisible -translate-y-2 scale-95 opacity-0'
+              }`}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={showProfileMenu ? 0 : -1}
+                onClick={() => {
+                  setShowProfileMenu(false);
+                  setActiveView('profile');
+                }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold uppercase hover:bg-gray-100"
+              >
+                <User size={17} aria-hidden="true" />
+                Profile
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={showProfileMenu ? 0 : -1}
+                onClick={() => {
+                  setShowProfileMenu(false);
+                  onLogout();
+                }}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold uppercase text-red-700 hover:bg-red-50"
+              >
+                <LogOut size={17} aria-hidden="true" />
+                Sign out
+              </button>
+            </div>
           </div>
         </div>
 
@@ -2237,7 +2246,7 @@ const HomeScreen = ({
           <h2 id="pwa-overview-heading" className="px-0.5 text-base font-bold" style={{ color: NUTRI_GRID_THEME.text }}>
             Overview
           </h2>
-          <div className="grid grid-cols-2 gap-2 min-[520px]:gap-4">
+          <div className="grid grid-cols-2 gap-3 min-[520px]:gap-4">
             {[
               { label: 'Total Households', value: residentRecords.length, icon: Home, color: '#4A90E2', background: '#EAF4FF', trend: overviewTrends.households },
               { label: 'Pregnant Women', value: pregnantWomenCount, icon: Heart, color: '#D94E9F', background: '#FFF0F7', trend: overviewTrends.pregnant },
@@ -2261,7 +2270,7 @@ const HomeScreen = ({
                   <Icon size={24} strokeWidth={2.2} className="h-[10cqw] w-[10cqw]" aria-hidden="true" />
                 </span>
                 <span className="absolute inset-0 z-10 flex flex-col items-center justify-start gap-[4cqw] pt-[11cqw] text-center">
-                  <span className="flex min-h-[5.5cqw] w-full items-center justify-center text-[5.5cqw] font-semibold leading-tight text-gray-700">{label}</span>
+                  <span className="-translate-y-1 flex min-h-[6.5cqw] w-full items-center justify-center pl-[12cqw] text-[6.5cqw] font-semibold leading-tight text-gray-700">{label}</span>
                   <span className="block w-full text-[11cqw] font-bold leading-none text-gray-900">{value}</span>
                   {subtitle && (
                     <span className="block text-[3cqw] leading-tight text-gray-500">{subtitle}</span>
@@ -2280,7 +2289,7 @@ const HomeScreen = ({
           <div className="grid grid-cols-2 gap-2">
             <section className="min-w-0 rounded-xl border border-[#E8DCEF] bg-white p-2.5 shadow-sm" aria-labelledby="household-status-heading">
               <div className="mb-2 flex min-h-7 items-center">
-                <h3 id="household-status-heading" className="truncate text-[10px] font-bold leading-tight text-gray-800">Household Status</h3>
+                <h3 id="household-status-heading" className="truncate text-xs font-bold leading-tight text-gray-800">Sync Status</h3>
               </div>
               <div className="flex items-center justify-center gap-2">
                 <div
@@ -2296,7 +2305,7 @@ const HomeScreen = ({
                     <span className="mt-0.5 text-[8px] leading-none text-gray-500">Households</span>
                   </div>
                 </div>
-                <div className="min-w-0 space-y-2 text-[9px] leading-tight">
+                <div className="min-w-0 space-y-2 text-[10px] leading-tight">
                   <div>
                     <p className="flex items-center gap-1 font-medium text-gray-500"><span className="h-2 w-2 shrink-0 rounded-full bg-[#8F65FF]" />Synced</p>
                     <p className="pl-3 text-xs font-bold text-gray-800">{syncedHouseholds} <span className="font-medium text-gray-500">({syncedPercent}%)</span></p>
@@ -2311,12 +2320,12 @@ const HomeScreen = ({
 
             <section className="min-w-0 rounded-xl border border-[#E8DCEF] bg-white p-2.5 shadow-sm" aria-labelledby="purok-households-heading">
               <div className="mb-2 flex min-h-7 min-w-0 items-center justify-between gap-1">
-                <h3 id="purok-households-heading" className="min-w-0 flex-1 text-[10px] font-bold leading-tight text-gray-800">Top 10 Puroks</h3>
-                <div className="relative shrink-0" ref={sharedPurokPickerRef}>
+                <h3 id="purok-households-heading" className="min-w-0 flex-1 truncate text-xs font-bold leading-tight text-gray-800">Top 10 Puroks</h3>
+                <div className="relative ml-auto shrink-0" ref={sharedPurokPickerRef}>
                   <button
                     type="button"
                     onClick={() => setShowSharedPurokPicker((open) => !open)}
-                    className="inline-flex min-h-7 max-w-[76px] items-center justify-between gap-0.5 rounded-lg border border-[#E8DCEF] bg-white px-1 py-1 text-[8px] font-semibold text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-300"
+                    className="inline-flex min-h-7 max-w-[76px] items-center justify-between gap-0.5 rounded-lg border border-[#E8DCEF] bg-white px-1 py-1 text-[9px] font-semibold text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-300"
                     aria-label="Filter Top 10 Puroks by month and year"
                     aria-haspopup="dialog"
                     aria-expanded={showSharedPurokPicker}
@@ -2386,14 +2395,14 @@ const HomeScreen = ({
                 <div className="space-y-[5px]">
                   {sharedHouseholdsByPurok.map(({ purok, count }) => (
                     <div key={purok} className="flex min-w-0 items-center gap-1">
-                      <span className="w-[43px] shrink-0 truncate text-[8px] leading-none text-gray-500">{purok}</span>
+                      <span className="w-[43px] shrink-0 truncate text-[9px] leading-none text-gray-500">{purok}</span>
                       <span className="h-[6px] min-w-0 flex-1 overflow-hidden rounded-full bg-[#F1ECF7]">
                         <span
                           className="block h-full rounded-full bg-[#8F65FF]"
                           style={{ width: `${Math.max(5, (count / maxPurokCount) * 100)}%` }}
                         />
                       </span>
-                      <span className="w-3 shrink-0 text-right text-[8px] font-semibold leading-none text-gray-600">{count}</span>
+                      <span className="w-3 shrink-0 text-right text-[9px] font-semibold leading-none text-gray-600">{count}</span>
                     </div>
                   ))}
                 </div>
@@ -2633,6 +2642,7 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
   const [age, setAge] = useState(user?.age == null ? '' : String(user.age));
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [deleteSuccess, setDeleteSuccess] = useState('');
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
@@ -2739,6 +2749,7 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
                 setDeleteError('');
                 setDeleteSuccess('');
                 setDeletePassword('');
+                setShowDeletePassword(false);
                 setShowDeleteDialog(true);
               }}
               className="w-full rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 font-bold text-red-800 hover:bg-red-100"
@@ -2783,15 +2794,26 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
             </div>
             <label className="block">
               <span className="mb-2 block text-sm font-semibold text-gray-700">Password</span>
-              <input
-                type="password"
-                value={deletePassword}
-                onChange={(event) => setDeletePassword(event.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-                autoComplete="current-password"
-                required
-                autoFocus
-              />
+              <span className="relative block">
+                <input
+                  type={showDeletePassword ? 'text' : 'password'}
+                  value={deletePassword}
+                  onChange={(event) => setDeletePassword(event.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 pr-12 text-base outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                  autoComplete="current-password"
+                  required
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowDeletePassword((visible) => !visible)}
+                  className="absolute inset-y-0 right-0 flex items-center px-4 text-slate-500 hover:text-slate-700"
+                  aria-label={showDeletePassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showDeletePassword}
+                >
+                  {showDeletePassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </span>
             </label>
             {deleteError && <p role="alert" className="text-sm font-medium text-red-700">{deleteError}</p>}
             <div className="flex gap-3">
