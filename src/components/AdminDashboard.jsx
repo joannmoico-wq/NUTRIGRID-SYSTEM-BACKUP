@@ -34,8 +34,9 @@ import {
 } from '../utils/syncService';
 import { supabase } from '../utils/supabaseClient';
 import MonthlyReportTable from './MonthlyReportTable';
-import { ADMIN_ACTION_GRADIENT, NUTRI_GRID_THEME } from '../utils/nutriGridTheme';
+import { ADMIN_CARD_LIFT_CLASSES, NUTRI_GRID_THEME } from '../utils/nutriGridTheme';
 import BnsSearchBar from './BnsSearchBar';
+import SegmentedToggle from './SegmentedToggle';
 import AdminTasks from './AdminTasks';
 import BhwAccountsPage from './BhwAccountsPage';
 import AdminReportTable, { ACTIONS_HEAD_CELL, ExpandableNote, ReportHeader, REPORT_META } from './AdminReportTable';
@@ -147,11 +148,14 @@ const THEME = {
   },
   dark: {
     page: '#18231C',
-    sidebar: '#1E2B23',
+    sidebar: '#353A4C',
     card: '#25332A',
     text: '#F2F7F3',
     muted: '#B0BDB3',
     border: '#36463B',
+    navActive: '#6D8A9B',
+    navActiveText: '#FFFFFF',
+    navActiveBorder: '#6D8A9B',
   },
 };
 
@@ -593,28 +597,18 @@ function ActivityLogsView({
             />
           </div>
         </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter activity by action">
-          {[['all', 'ALL'], ['created', 'CREATED'], ['edited', 'EDITED'], ['deleted', 'DELETED']].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => onActionFilter(value)}
-              aria-pressed={actionFilter === value}
-              className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition ${
-                actionFilter === value
-                  ? 'text-white shadow-md'
-                  : darkMode
-                    ? 'border border-[#67445F] bg-[#302338] text-slate-200 hover:bg-[#392A45]'
-                    : 'border border-[#DDE6DE] bg-white text-gray-600 hover:bg-[#F3F6F3]'
-              }`}
-              style={actionFilter === value
-                ? { background: ADMIN_ACTION_GRADIENT }
-                : {}}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          ariaLabel="Filter activity by action"
+          options={[
+            { value: 'all', label: 'ALL' },
+            { value: 'created', label: 'CREATED' },
+            { value: 'edited', label: 'EDITED' },
+            { value: 'deleted', label: 'DELETED' },
+          ]}
+          value={actionFilter}
+          onChange={onActionFilter}
+          theme={darkMode ? 'dark' : 'light'}
+        />
       </div>
       {error && (
         <p role="alert" className="mx-3 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
@@ -638,7 +632,11 @@ function ActivityLogsView({
             return (
               <article
                 key={log.id}
-                className={`rounded-xl border p-3 ${darkMode ? 'border-[#67445F] bg-[#302338]' : 'border-[#DDE6DE] bg-white'}`}
+                className={`rounded-xl border p-3 ${
+                  darkMode
+                    ? `border-[#333348] bg-[#26263B] ${ADMIN_CARD_LIFT_CLASSES}`
+                    : 'border-white/60 bg-white/25 backdrop-blur-sm'
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -726,11 +724,11 @@ function ActivityLogsPage({
 
   return (
     <div
-      className="mt-4 rounded-2xl border p-3 sm:p-5"
-      style={{
-        backgroundColor: darkMode ? '#302338' : THEME.light.card,
-        borderColor: darkMode ? '#67445F' : THEME.light.border,
-      }}
+      className={`mt-4 rounded-2xl border p-3 sm:p-5 ${
+        darkMode
+          ? `border-[#333348] bg-[#26263B] ${ADMIN_CARD_LIFT_CLASSES}`
+          : 'border-white/60 bg-white/25 backdrop-blur-sm'
+      }`}
     >
       <ActivityLogsView
         logs={logs}
@@ -789,11 +787,11 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
     };
   }, [open]);
 
-  const yearSelectClass = `w-full appearance-none rounded-md border pl-3 pr-9 font-bold focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${
+  const yearSelectClass = `w-full appearance-none rounded-md border pl-3 pr-9 font-bold focus:outline-none focus:ring-2 focus:ring-[#C084FC] ${
     compact ? 'py-1.5 text-xs' : 'py-2 text-sm'
   } ${
     darkMode
-      ? 'border-slate-600 bg-[#28342C] text-white'
+      ? 'border-[#67445F] bg-[#302338] text-white'
       : 'border-gray-200 bg-gray-100 text-gray-800'
   }`;
 
@@ -802,11 +800,11 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className={`inline-flex items-center justify-between rounded-xl border font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${fill ? 'w-full' : ''} ${buttonClassName} ${
+        className={`inline-flex items-center justify-between rounded-xl border font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#C084FC] ${fill ? 'w-full' : ''} ${buttonClassName} ${
           compact ? 'min-h-9 min-w-0 gap-1.5 px-2 py-1.5 text-[10px]' : 'min-h-11 min-w-40 gap-3 px-3 py-2 text-sm'
         } ${
           darkMode
-            ? 'border-[#435248] bg-[#28342C] text-[#DDE9DE]'
+            ? 'border-[#67445F] bg-[#302338] text-[#FCE7F3]'
             : 'border-gray-300 bg-white text-gray-800'
         }`}
         aria-label={label}
@@ -823,7 +821,7 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
           className={`absolute right-0 z-[100] mt-2 rounded-xl border p-3 shadow-xl ${
             compact ? 'w-56' : 'w-64'
           } ${
-            darkMode ? 'border-[#435248] bg-[#25332A]' : 'border-gray-200 bg-white'
+            darkMode ? 'border-[#67445F] bg-[#26263B]' : 'border-gray-200 bg-white'
           }`}
           role="dialog"
           aria-label={label}
@@ -848,7 +846,7 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
               }}
               className={yearSelectClass}
             >
-              {years.map((year) => <option key={year} value={year}>{year}</option>)}
+              {years.map((year) =>               <option key={year} value={year} className={darkMode ? 'bg-[#302338] text-white' : ''}>{year}</option>)}
             </select>
             <ChevronDown
               size={compact ? 14 : 16}
@@ -875,7 +873,7 @@ function MonthYearPicker({ value, onChange, min, max, darkMode = false, compact 
                     compact ? 'py-1.5 text-xs' : 'py-2 text-sm'
                   } ${
                     monthValue === selectedMonthValue
-                      ? 'bg-[#315B45] text-white'
+                      ? 'bg-[#79305A] text-white'
                       : darkMode
                         ? 'text-slate-200 hover:bg-white/10'
                         : 'text-gray-700 hover:bg-[#F3F6F3]'
@@ -1674,7 +1672,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     setDeletionConfirmationError('');
     try {
       const { data, error } = await supabase.functions.invoke('admin-delete-bhw-account', {
-        body: { request_id: deletionRequestTarget.id },
+        body: { user_id: deletionRequestTarget.user_id },
       });
       if (error) {
         let errorMessage = error.message || 'The deletion request could not be completed.';
@@ -2972,18 +2970,29 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               }`}
               style={
                 isActive
-                  ? { backgroundColor: THEME.light.navActive, color: THEME.light.navActiveText, boxShadow: `inset 3px 0 0 ${THEME.light.navActiveBorder}` }
-                  : { color: darkMode ? THEME.dark.muted : THEME.light.text }
+                  ? {
+                    backgroundColor: darkMode ? THEME.dark.navActive : THEME.light.navActive,
+                    color: darkMode ? THEME.dark.navActiveText : THEME.light.navActiveText,
+                    boxShadow: `inset 3px 0 0 ${darkMode ? THEME.dark.navActiveBorder : THEME.light.navActiveBorder}`,
+                  }
+                  : { color: darkMode ? '#FFFFFF' : THEME.light.text }
               }
               onMouseEnter={(event) => {
-                if (!isActive) event.currentTarget.style.backgroundColor = darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.45)';
+                if (!isActive) event.currentTarget.style.backgroundColor = darkMode ? 'rgba(109,138,155,0.45)' : 'rgba(255,255,255,0.45)';
+              }}
+              onMouseDown={(event) => {
+                if (!isActive && darkMode) event.currentTarget.style.backgroundColor = THEME.dark.navActive;
               }}
               onMouseLeave={(event) => {
                 if (!isActive) event.currentTarget.style.backgroundColor = 'transparent';
               }}
             >
               {isActive && isExpanded && (
-                <span className="absolute left-1.5 top-2 bottom-2 w-1 rounded-full" style={{ backgroundColor: THEME.light.navActiveBorder }} aria-hidden="true" />
+                <span
+                  className="absolute left-1.5 top-2 bottom-2 w-1 rounded-full"
+                  style={{ backgroundColor: darkMode ? THEME.dark.navActiveBorder : THEME.light.navActiveBorder }}
+                  aria-hidden="true"
+                />
               )}
               <Icon size={26} strokeWidth={2.2} className="flex-shrink-0" />
               {isExpanded && <span className="truncate text-left leading-snug">{label}</span>}
@@ -3009,12 +3018,18 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
             }}
             aria-expanded={settingsExpanded}
             className={`relative flex w-full flex-shrink-0 items-center rounded-xl transition-all ${
+              darkMode ? 'hover:bg-[#6D8A9B]/50 active:bg-[#6D8A9B]' : ''
+            } ${
               isExpanded ? 'gap-3 px-4 py-3 text-[17px] font-semibold' : 'justify-center px-0 py-3 text-[17px] font-semibold'
             }`}
             style={
               ['users', 'activityLogs'].includes(activeTab)
-                ? { backgroundColor: THEME.light.navActive, color: THEME.light.navActiveText, boxShadow: `inset 3px 0 0 ${THEME.light.navActiveBorder}` }
-                : { color: darkMode ? THEME.dark.muted : THEME.light.text }
+                ? {
+                  backgroundColor: darkMode ? THEME.dark.navActive : THEME.light.navActive,
+                  color: darkMode ? THEME.dark.navActiveText : THEME.light.navActiveText,
+                  boxShadow: `inset 3px 0 0 ${darkMode ? THEME.dark.navActiveBorder : THEME.light.navActiveBorder}`,
+                }
+                : { color: darkMode ? '#FFFFFF' : THEME.light.text }
             }
             title={!isExpanded ? 'Settings' : undefined}
             aria-label="Settings"
@@ -3044,9 +3059,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                     }}
                     aria-current={isActive ? 'page' : undefined}
                     className={`relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition ${
-                      isActive ? 'shadow-sm' : darkMode ? 'text-slate-300 hover:bg-white/5' : 'text-gray-700 hover:bg-white/60'
+                      isActive ? 'shadow-sm' : darkMode ? 'text-white hover:bg-white/5' : 'text-gray-700 hover:bg-white/60'
                     }`}
-                    style={isActive ? { backgroundColor: THEME.light.navActive, color: THEME.light.navActiveText } : undefined}
+                    style={isActive ? {
+                      backgroundColor: darkMode ? THEME.dark.navActive : THEME.light.navActive,
+                      color: darkMode ? THEME.dark.navActiveText : THEME.light.navActiveText,
+                    } : undefined}
                   >
                     <Icon size={18} className="shrink-0" />
                     <span className="truncate">{label}</span>
@@ -3071,7 +3089,9 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           type="button"
           onClick={() => onLogout?.()}
           title={!isExpanded ? 'Logout' : undefined}
-          className={`flex w-full items-center rounded-2xl text-red-500 transition hover:bg-red-50/70 ${
+          className={`flex w-full items-center rounded-2xl transition ${
+            darkMode ? 'text-white hover:bg-white/10' : 'text-red-500 hover:bg-red-50/70'
+          } ${
             isExpanded ? 'gap-3 px-4 py-3 text-sm font-medium' : 'justify-center px-0 py-3'
           }`}
         >
@@ -3084,7 +3104,11 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
 
   const OverviewCard = ({ icon: Icon, label, value, accent, tint, trend }) => (
     <div
-      className="relative flex min-h-[104px] min-w-0 items-center overflow-hidden rounded-2xl border px-3 py-3 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg"
+      className={`relative flex min-h-[104px] min-w-0 items-center overflow-hidden rounded-2xl border px-3 py-3 ${
+        darkMode
+          ? ADMIN_CARD_LIFT_CLASSES
+          : 'shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-lg'
+      }`}
       style={{
         background: `linear-gradient(135deg, #FFFFFF 0%, ${tint} 100%)`,
         borderColor: `${accent}30`,
@@ -3119,6 +3143,9 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   );
 
   const dashCardClass = 'rounded-3xl p-5';
+  const dashCardInteractionClass = darkMode
+    ? ADMIN_CARD_LIFT_CLASSES
+    : 'transition-all duration-200 hover:-translate-y-1 hover:shadow-lg';
   const dashCardStyle = darkMode
     ? {
         backgroundColor: '#302338',
@@ -3159,7 +3186,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-6 min-h-[250px] rounded-3xl p-4 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg" style={dashCardStyle}>
+        <div className={`lg:col-span-6 min-h-[250px] rounded-3xl p-4 ${dashCardInteractionClass}`} style={dashCardStyle}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-base font-bold" style={{ color: titleColor }}>
               New vs. Repeat Malnutrition Cases
@@ -3223,7 +3250,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           </div>
         </div>
 
-        <div className={`lg:col-span-6 ${dashCardClass} transition-all duration-200 hover:-translate-y-1 hover:shadow-lg`} style={dashCardStyle}>
+        <div className={`lg:col-span-6 ${dashCardClass} ${dashCardInteractionClass}`} style={dashCardStyle}>
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-base font-bold" style={{ color: titleColor }}>
               Top 10 Puroks by Households — {new Date(
@@ -3261,7 +3288,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         </div>
       </div>
 
-      <div className={`${dashCardClass} p-6 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg`} style={dashCardStyle}>
+      <div className={`${dashCardClass} p-6 ${dashCardInteractionClass}`} style={dashCardStyle}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <p className="text-sm font-bold" style={{ color: titleColor }}>
             Total Vulnerable Demographics Trend
@@ -3272,12 +3299,17 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               <select
                 value={monthlyTrendYear}
                 onChange={(event) => setMonthlyTrendYear(event.target.value)}
-                className={`min-h-12 min-w-44 appearance-none rounded-xl border bg-white py-2 pl-3.5 pr-10 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#6B9275] ${
-                  darkMode ? 'border-[#435248] bg-[#28342C] text-[#DDE9DE]' : 'border-gray-300 text-gray-800'
+                className={`min-h-12 min-w-44 appearance-none rounded-xl border py-2 pl-3.5 pr-10 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-[#C084FC] ${
+                  darkMode                   ? 'border-[#67445F] bg-[#302338] text-[#FCE7F3]' : 'border-gray-300 text-gray-800'
                 }`}
+                style={{
+                  backgroundColor: darkMode ? '#302338' : '#FFFFFF',
+                  borderColor: darkMode ? '#67445F' : undefined,
+                  color: darkMode ? '#FCE7F3' : undefined,
+                }}
                 aria-label="Choose line chart year"
               >
-                {monthlyTrendYears.map((year) => <option key={year} value={year}>{year}</option>)}
+                {monthlyTrendYears.map((year) => <option key={year} value={year} className={darkMode ? 'bg-[#302338] text-white' : ''}>{year}</option>)}
               </select>
               <ChevronDown
                 size={16}
@@ -4306,7 +4338,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         backgroundColor: darkMode ? THEME.dark.page : THEME.light.page,
         backgroundImage: darkMode
           ? 'none'
-          : 'linear-gradient(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.22)), url("/pink-spring-park-background.jpg")',
+          : 'url("/admin-background-2.jpg")',
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         backgroundRepeat: 'no-repeat',
@@ -4317,7 +4349,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       <div
         className="flex min-w-0 w-full rounded-[2rem] overflow-hidden h-[calc(100vh-3rem)] max-h-[calc(100vh-3rem)] relative"
         style={{
-          background: darkMode ? THEME.dark.page : 'rgba(255, 255, 255, 0.18)',
+          background: darkMode ? THEME.dark.page : 'rgba(255, 255, 255, 0.05)',
           boxShadow: darkMode ? '0 8px 40px rgba(0,0,0,0.35)' : '0 8px 36px rgba(34, 56, 42, 0.10)',
         }}
       >
@@ -4328,11 +4360,16 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
             backgroundColor: darkMode
               ? THEME.dark.page
               : activeTab === 'dashboard'
-                ? 'rgba(255, 255, 255, 0.12)'
+                ? 'transparent'
                 : 'rgba(255, 255, 255, 0.48)',
             backgroundImage: darkMode
               ? 'none'
-              : 'radial-gradient(circle at 80% 0%, rgba(185, 109, 135, 0.055) 0%, transparent 45%), radial-gradient(circle at 0% 100%, rgba(62, 115, 87, 0.06) 0%, transparent 40%)',
+              : activeTab === 'dashboard'
+                ? 'url("/admin-background-2.jpg")'
+                : 'radial-gradient(circle at 80% 0%, rgba(185, 109, 135, 0.055) 0%, transparent 45%), radial-gradient(circle at 0% 100%, rgba(62, 115, 87, 0.06) 0%, transparent 40%)',
+            backgroundSize: activeTab === 'dashboard' && !darkMode ? 'cover' : undefined,
+            backgroundPosition: activeTab === 'dashboard' && !darkMode ? 'center' : undefined,
+            backgroundRepeat: activeTab === 'dashboard' && !darkMode ? 'no-repeat' : undefined,
           }}
         >
           <AdminHeader
