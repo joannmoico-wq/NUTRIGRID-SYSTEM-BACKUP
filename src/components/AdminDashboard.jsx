@@ -1691,8 +1691,25 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         throw new Error('This pending request is missing a valid BHW account ID. Refresh Admin and try again.');
       }
 
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) {
+        throw new Error('Your admin session has expired. Sign in again before confirming deletion.');
+      }
+
+      const { data: refreshedSession, error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError) {
+        throw new Error(
+          `Your admin session could not be refreshed. Sign in again before confirming deletion. ${refreshError.message}`
+        );
+      }
+      if (!refreshedSession.session) {
+        throw new Error('Your admin session has expired. Sign in again before confirming deletion.');
+      }
+
       const { data, error } = await supabase.functions.invoke('admin-delete-bhw-account', {
         body: { user_id: userId },
+        headers: { Authorization: `Bearer ${refreshedSession.session.access_token}` },
       });
       if (error) {
         let errorMessage = error.message || 'The deletion request could not be completed.';
