@@ -197,6 +197,12 @@ Admin dashboards show the state available in Supabase or their local cache; a
 BHW device's failed state is not remotely visible and changes to Synced after a
 successful retry.
 
+On installed PWAs with Background Sync support, offline health records can sync
+while the app is closed and show a notification after Supabase accepts them.
+This requires notification permission and a still-valid sign-in session.
+Browsers without Background Sync, or sessions that expire before the device
+reconnects, sync and notify the next time the PWA is opened online.
+
 The PWA saves each signed-in user's current dashboard, records category, or
 profile view in session storage and restores it after a page refresh. Temporary
 data-entry and password-reset screens are not restored.

@@ -1,13 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url =
+export const supabaseUrl =
   import.meta.env.VITE_SUPABASE_URL ||
   'https://mrfnuaysydeyxlqzzint.supabase.co';
-const key =
+export const supabaseAnonKey =
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   '';
 
-if (!url || !key) {
+if (!supabaseUrl || !supabaseAnonKey) {
   console.warn('Supabase env vars missing. Check .env.local in the project root.');
 }
 
@@ -32,6 +32,6 @@ const unavailableAuth = {
   },
 };
 
-export const supabase = url && key
-  ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } })
+export const supabase = supabaseUrl && supabaseAnonKey
+  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } })
   : { auth: unavailableAuth };

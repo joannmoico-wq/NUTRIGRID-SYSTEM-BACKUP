@@ -211,6 +211,74 @@ export async function initializeLocalDatabase() {
   }
 }
 
+export async function queueBackgroundRecordSync(entry) {
+  const isInstalledPwa =
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches) ||
+    navigator.standalone === true;
+  if (!isInstalledPwa) return false;
+
+  await bnsDatabase.open();
+  const queue = bnsDatabase.table('syncQueue');
+  const existing = await queue.where('category').equals(entry.category).toArray();
+  const matching = existing.filter(
+    (item) =>
+      String(item.recordId) === String(entry.recordId) &&
+      String(item.userId) === String(entry.userId)
+  );
+  if (matching.length) await queue.bulkDelete(matching.map((item) => item.queueId));
+  await queue.add(entry);
+
+  if (!('serviceWorker' in navigator)) return false;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    if (!registration || !('sync' in registration)) return false;
+    await registration.sync.register('sync-records');
+    return true;
+  } catch (error) {
+    console.warn('Offline record saved, but background sync could not be registered:', error);
+    return false;
+  }
+}
+
+export async function removeBackgroundRecordSync(category, recordId, userId) {
+  await bnsDatabase.open();
+  const queue = bnsDatabase.table('syncQueue');
+  const matching = (await queue.where('category').equals(category).toArray()).filter(
+    (item) =>
+      String(item.recordId) === String(recordId) &&
+      String(item.userId) === String(userId)
+  );
+  if (!matching.length) return false;
+  await queue.bulkDelete(matching.map((item) => item.queueId));
+  return true;
+}
+
+export async function notifyBackgroundRecordSyncComplete(count) {
+  if (
+    count < 1 ||
+    typeof Notification === 'undefined' ||
+    Notification.permission !== 'granted' ||
+    !('serviceWorker' in navigator)
+  ) return false;
+
+  try {
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    if (!registration) return false;
+    await registration.showNotification('NutriGrid data synced', {
+      body: `${count} offline ${count === 1 ? 'record was' : 'records were'} synced to the Admin Dashboard.`,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: `nutrigrid-record-sync-${Date.now()}`,
+      data: { url: '/' },
+    });
+    return true;
+  } catch (error) {
+    console.error('Could not show the offline record sync notification:', error);
+    return false;
+  }
+}
+
 function toHex(bytes) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

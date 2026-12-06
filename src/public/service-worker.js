@@ -156,22 +156,199 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Background sync - For future notifications
 self.addEventListener('sync', (event) => {
   if (event.tag === 'sync-records') {
-    event.waitUntil(syncRecords());
+    event.waitUntil(syncRecordsInBackground());
   }
 });
 
-async function syncRecords() {
+const SYNC_TABLES = new Set([
+  'residents',
+  'environmental_sanitation',
+  'infant_feeding',
+  'lactating_women',
+  'pregnant_women',
+  'monthly_natality',
+]);
+const SYNC_STORES = {
+  residents: 'residents',
+  environmental: 'environmental',
+  infantfeeding: 'infantfeeding',
+  lactatingwoman: 'lactatingwoman',
+  pregnantwoman: 'pregnantwoman',
+  monthlynatal: 'monthlynatal',
+};
+
+function openSyncDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('nutriGrid');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open offline storage.'));
+  });
+}
+
+async function readQueuedSyncRecords() {
+  const database = await openSyncDatabase();
   try {
-    console.log('🔄 Syncing records...');
-    // Records sync logic here
-    return Promise.resolve();
-  } catch (error) {
-    console.error('❌ Sync failed:', error);
-    return Promise.reject(error);
+    if (!database.objectStoreNames.contains('syncQueue')) return [];
+    return await new Promise((resolve, reject) => {
+      const request = database.transaction('syncQueue', 'readonly')
+        .objectStore('syncQueue')
+        .getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error || new Error('Could not read the offline sync queue.'));
+    });
+  } finally {
+    database.close();
   }
 }
+
+async function removeQueuedSyncRecord(queueId) {
+  const database = await openSyncDatabase();
+  try {
+    await new Promise((resolve, reject) => {
+      const request = database.transaction('syncQueue', 'readwrite')
+        .objectStore('syncQueue')
+        .delete(queueId);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error || new Error('Could not remove a synced offline record.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function readLocalSyncRecord(item) {
+  const storeName = SYNC_STORES[item.category];
+  if (!storeName) throw new Error('The offline record category is not supported.');
+
+  const database = await openSyncDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      if (!database.objectStoreNames.contains(storeName)) {
+        reject(new Error('The offline record is no longer available on this device.'));
+        return;
+      }
+      const request = database.transaction(storeName, 'readonly')
+        .objectStore(storeName)
+        .get(item.recordId);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error || new Error('Could not read the offline record.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function uploadQueuedRecord(item) {
+  if (
+    !SYNC_TABLES.has(item.table) ||
+    !item.userId ||
+    !item.payload ||
+    !item.supabaseUrl ||
+    !item.anonKey ||
+    !item.accessToken
+  ) {
+    throw new Error('The offline record sync request is incomplete.');
+  }
+  if (item.expiresAt && item.expiresAt <= Date.now() + 30_000) {
+    throw new Error('The saved sign-in session expired; open NutriGrid to sign in and finish syncing.');
+  }
+
+  const localRecord = await readLocalSyncRecord(item);
+  if (!localRecord) throw new Error('The offline record is no longer available on this device.');
+  const payload = { ...item.payload, data: localRecord };
+  if (item.category === 'residents') {
+    payload.residents_photo = localRecord.residents_photo || localRecord.photo_url || null;
+  } else if (item.category === 'environmental') {
+    payload.environmental_sanitation_photo =
+      localRecord.environmental_sanitation_photo || localRecord.photo_url || null;
+  }
+
+  const baseUrl = item.supabaseUrl.replace(/\/+$/, '');
+  const filters = new URLSearchParams({
+    'data->>id': `eq.${String(payload.data.id ?? item.recordId)}`,
+    created_by_user_id: `eq.${item.userId}`,
+    select: 'data',
+  });
+  const headers = {
+    apikey: item.anonKey,
+    Authorization: `Bearer ${item.accessToken}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation',
+  };
+  const {
+    created_by_user_id: _createdByUserId,
+    device_id: _deviceId,
+    local_id: _localId,
+    ...updates
+  } = payload;
+  const patch = await fetch(`${baseUrl}/rest/v1/${item.table}?${filters.toString()}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(updates),
+  });
+  if (!patch.ok) {
+    throw new Error(`Could not sync the offline record (HTTP ${patch.status}).`);
+  }
+  const updatedRows = await patch.json();
+  if (Array.isArray(updatedRows) && updatedRows.length) return;
+
+  const insert = await fetch(`${baseUrl}/rest/v1/${item.table}`, {
+    method: 'POST',
+    headers: { ...headers, Prefer: 'return=minimal' },
+    body: JSON.stringify(payload),
+  });
+  if (!insert.ok) {
+    throw new Error(`Could not save the offline record (HTTP ${insert.status}).`);
+  }
+}
+
+async function syncRecordsInBackground() {
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (clients.length) return;
+
+  const queuedRecords = await readQueuedSyncRecords();
+  let synced = 0;
+  const errors = [];
+  for (const item of queuedRecords) {
+    try {
+      await uploadQueuedRecord(item);
+      await removeQueuedSyncRecord(item.queueId);
+      synced++;
+    } catch (error) {
+      console.error('Background record sync failed:', error);
+      errors.push(error);
+    }
+  }
+
+  if (synced) {
+    try {
+      await self.registration.showNotification('NutriGrid data synced', {
+        body: `${synced} offline ${synced === 1 ? 'record was' : 'records were'} synced to the Admin Dashboard.`,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: `nutrigrid-record-sync-${Date.now()}`,
+        data: { url: '/' },
+      });
+    } catch (error) {
+      console.error('Background records synced, but the notification could not be shown:', error);
+    }
+  }
+  if (errors.length) throw errors[0];
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const appWindow = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (appWindow) {
+      await appWindow.focus();
+      return;
+    }
+    await self.clients.openWindow(event.notification.data?.url || '/');
+  })());
+});
 
 console.log('✅ NutriGrid Service Worker loaded');

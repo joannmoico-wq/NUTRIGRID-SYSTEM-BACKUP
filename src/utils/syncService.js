@@ -1,7 +1,10 @@
-import { supabase } from './supabaseClient';
+import { supabase, supabaseAnonKey, supabaseUrl } from './supabaseClient';
 import {
   getPendingRecordDeletions,
   getRecords,
+  notifyBackgroundRecordSyncComplete,
+  queueBackgroundRecordSync,
+  removeBackgroundRecordSync,
   removePendingRecordDeletion,
   setRecords,
   updateRecordSyncStatus,
@@ -581,6 +584,50 @@ async function uploadRecord(category, table, deviceId, localId, record, userId) 
   return error ? error.message : null;
 }
 
+async function queueOfflineRecord(category, table, record, session) {
+  const { data: { session: currentSession }, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  const activeSession = currentSession || session;
+  if (!activeSession?.access_token) {
+    throw new Error('Sign in before queuing this record for background sync.');
+  }
+
+  const payload = buildTableRecord(
+    category,
+    record,
+    getDeviceId(),
+    localIdForRecord(category, record),
+    activeSession.user.id
+  );
+  const queuedPayload = { ...payload, data: { ...payload.data } };
+  ['photo_url', 'residents_photo', 'environmental_sanitation_photo'].forEach((field) => {
+    delete queuedPayload.data[field];
+    delete queuedPayload[field];
+  });
+
+  await queueBackgroundRecordSync({
+    category,
+    table,
+    recordId: record.id,
+    userId: activeSession.user.id,
+    payload: queuedPayload,
+    supabaseUrl,
+    supabaseAnonKey,
+    accessToken: activeSession.access_token,
+    expiresAt: activeSession.expires_at ? activeSession.expires_at * 1000 : 0,
+    queuedAt: new Date().toISOString(),
+  });
+}
+
+async function clearBackgroundRecordSync(category, recordId, userId) {
+  try {
+    return await removeBackgroundRecordSync(category, recordId, userId);
+  } catch (error) {
+    console.error('Could not clear the completed offline record sync request:', error);
+    return false;
+  }
+}
+
 function getPendingSyncLogs() {
   try {
     const logs = JSON.parse(localStorage.getItem(PENDING_SYNC_LOGS_KEY) || '[]');
@@ -650,7 +697,7 @@ export async function syncPendingRecords({ includeShared = false } = {}) {
   if (!session) return { synced: 0, skipped: 'not-signed-in' };
 
   const deviceId = getDeviceId();
-  const results = { synced: 0, records: 0, errors: [] };
+  const results = { synced: 0, records: 0, backgroundSynced: 0, errors: [] };
   const pendingLogResult = await flushPendingSyncLogs();
   if (pendingLogResult.errors.length) {
     console.error('Previously queued sync logs are still waiting:', pendingLogResult.errors);
@@ -708,6 +755,9 @@ export async function syncPendingRecords({ includeShared = false } = {}) {
         continue;
       }
       updateRecordSyncStatus(storageKey, record.id, 'synced', '', record);
+      if (await clearBackgroundRecordSync(category, record.id, session.user.id)) {
+        results.backgroundSynced++;
+      }
       results.synced++;
     }
   }
@@ -751,6 +801,9 @@ export async function syncPendingRecords({ includeShared = false } = {}) {
         sync_error: null,
       };
       changed = true;
+      if (await clearBackgroundRecordSync(category, record.id, session.user.id)) {
+        results.backgroundSynced++;
+      }
       results.synced++;
     }
 
@@ -769,12 +822,14 @@ export async function syncPendingRecords({ includeShared = false } = {}) {
 
   if (results.errors.length) console.error('Sync errors:', results.errors);
   else localStorage.setItem(FIELD_MAPPING_VERSION_KEY, FIELD_MAPPING_VERSION);
+  if (results.backgroundSynced) {
+    await notifyBackgroundRecordSyncComplete(results.backgroundSynced);
+  }
   console.log(`Sync finished: ${results.synced} uploaded, ${results.errors.length} failed`);
   return results;
 }
 
 export async function syncSingleRecord(category, record, { includeShared = false } = {}) {
-  if (!navigator.onLine) return 'offline';
   const table = TABLE_BY_CATEGORY[category];
   if (!table) return null;
 
@@ -786,6 +841,17 @@ export async function syncSingleRecord(category, record, { includeShared = false
     String(record.created_by_user_id || '') !== String(session.user.id)
       ? { ...record, created_by_user_id: session.user.id }
       : record;
+
+  if (!navigator.onLine) {
+    if (includeShared) return 'offline';
+    try {
+      await queueOfflineRecord(category, table, reconciledRecord, session);
+      return 'offline';
+    } catch (error) {
+      console.error('Could not queue the offline record for background sync:', error);
+      return `offline-queue-failed: ${error.message || 'Unknown queue error.'}`;
+    }
+  }
 
   const storageKey = storageKeyForCategory(category);
   updateRecordSyncStatus(storageKey, reconciledRecord.id, 'syncing', '', reconciledRecord, session.user.id);
@@ -803,6 +869,9 @@ export async function syncSingleRecord(category, record, { includeShared = false
     return error;
   }
   updateRecordSyncStatus(storageKey, reconciledRecord.id, 'synced', '', reconciledRecord, session.user.id);
+  if (await clearBackgroundRecordSync(category, reconciledRecord.id, session.user.id)) {
+    await notifyBackgroundRecordSyncComplete(1);
+  }
   if (logError) console.warn(`Record synced, but its log is queued for retry: ${logError}`);
   return null;
 }
