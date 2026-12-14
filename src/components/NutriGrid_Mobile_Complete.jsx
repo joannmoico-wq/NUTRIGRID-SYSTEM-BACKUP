@@ -84,8 +84,10 @@ import {
 } from '../utils/taskSyncService';
 import ReportRowActions from './ReportRowActions';
 import { ExpandableNote } from './AdminReportTable';
+import MonthYearPicker from './MonthYearPicker';
 import RecordDetailsDialog from './RecordDetailsDialog';
 import { exportTableToExcel } from '../utils/recordExcel';
+import { filterRecordsByMonth } from '../utils/monthFilter';
 import { NUTRI_GRID_THEME } from '../utils/nutriGridTheme';
 import {
   normalizePurokName,
@@ -411,6 +413,10 @@ const PageHeader = ({
   excelHeaders,
   excelRows,
   excelFileName,
+  monthFilterValue,
+  onMonthFilterChange,
+  monthFilterLabel,
+  monthFilterEmptyLabel,
 }) => (
   <div className="px-5 pt-5 pb-8 rounded-b-[2rem] shadow-md" style={fieldHeaderStyle}>
     {onBack && (
@@ -436,17 +442,28 @@ const PageHeader = ({
         className="mt-4"
       />
     )}
-    {excelRecords && (
+    {(excelRecords || monthFilterLabel) && (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => exportTableToExcel(excelHeaders, excelRows, excelFileName)}
-          disabled={!excelRecords.length}
-          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-800 shadow-sm transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Download size={14} />
-          SAVE AS EXCEL FILE
-        </button>
+        {monthFilterLabel ? (
+          <MonthYearPicker
+            value={monthFilterValue}
+            onChange={onMonthFilterChange}
+            label={monthFilterLabel}
+            emptyLabel={monthFilterEmptyLabel}
+            compact
+          />
+        ) : <span />}
+        {excelRecords && (
+          <button
+            type="button"
+            onClick={() => exportTableToExcel(excelHeaders, excelRows, excelFileName)}
+            disabled={!excelRecords.length}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-800 shadow-sm transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download size={14} />
+            SAVE AS EXCEL FILE
+          </button>
+        )}
       </div>
     )}
   </div>
@@ -463,7 +480,7 @@ const RecordsList = ({
   deleteCategoryRecord,
   setActiveView,
   MOBILE,
-  searchResults,
+  searchResults: allSearchResults,
   showSearchSuggestions,
   setShowSearchSuggestions,
   performSearch,
@@ -477,10 +494,18 @@ const RecordsList = ({
 }) => {
   const [filter, setFilter] = useState('all');
   const [selectedRecordIds, setSelectedRecordIds] = useState(() => new Set());
+  const [monthFilter, setMonthFilter] = useState('');
+  const searchResults = (allSearchResults || []).filter(
+    (record) => record.categoryId === selectedCategory
+  );
 
   useEffect(() => {
     setSelectedRecordIds(new Set());
-  }, [selectedCategory, recordsRefresh, searchQuery]);
+  }, [selectedCategory, recordsRefresh, searchQuery, monthFilter]);
+
+  useEffect(() => {
+    setMonthFilter('');
+  }, [selectedCategory]);
 
   const selectionKey = (record, index) => String(record.id ?? `row-${index}`);
   const selectedFrom = (records) => records.filter((record, index) =>
@@ -603,7 +628,44 @@ const RecordsList = ({
     `${count} ${label}${searchQuery.trim() ? ` matching “${searchQuery.trim()}”` : ''}`;
 
   const emptyRecordsMessage = (defaultMsg) =>
-    searchQuery.trim() ? 'No records match your search.' : defaultMsg;
+    searchQuery.trim() || monthFilter
+      ? 'No records match the current filters.'
+      : defaultMsg;
+
+  const monthFilterLabels = {
+    residents: 'Filter residents by Last Visit month and year',
+    infantfeeding: 'Filter Infant Feeding by Date of Visit month and year',
+    lactatingwoman: 'Filter Lactating Women by Date of Registration month and year',
+    pregnantwoman: 'Filter Pregnant Women by Date of Registration month and year',
+    monthlynatal: 'Filter Monthly Natality by Month and year',
+  };
+  const monthFilterEmptyLabels = {
+    residents: 'LAST VISIT',
+    infantfeeding: 'DATE OF VISIT',
+    lactatingwoman: 'DATE OF REG',
+    pregnantwoman: 'DATE OF REG',
+  };
+  const monthFilterLabel = monthFilterLabels[selectedCategory];
+  const monthFilterEmptyLabel = monthFilterEmptyLabels[selectedCategory];
+  const getMonthFilterDate = (record) => {
+    const raw = record?._raw || record || {};
+    if (selectedCategory === 'residents') {
+      return raw.visit_date || raw.last_visit || raw.lastVisit || raw.created_at;
+    }
+    if (selectedCategory === 'infantfeeding') {
+      return raw.visit_date || raw.date_of_visit || raw.created_at;
+    }
+    if (selectedCategory === 'lactatingwoman' || selectedCategory === 'pregnantwoman') {
+      return raw.date_of_registration || raw.registration_date || raw.created_at;
+    }
+    if (selectedCategory === 'monthlynatal') {
+      return [raw.month, raw.dow, raw.created_at].find((value) => value && value !== '—');
+    }
+    return '';
+  };
+  const filterMonthRecords = (records) => monthFilterLabel
+    ? filterRecordsByMonth(records, monthFilter, getMonthFilterDate)
+    : records;
 
   const RecordActions = ({ record, allowView = true }) => {
     const isViewingRecord = record.id != null &&
@@ -719,7 +781,6 @@ const RecordsList = ({
   const updatedName = (value, record) => (
     <span className="flex w-full min-w-0 flex-col items-center gap-1">
       <span className="block w-full min-w-0 whitespace-normal break-words">{value || '—'}</span>
-      {selectedCategory !== 'residents' && <RecordSyncStatus record={record} />}
       {isRecordEdited(record) && (
         <span className="inline-flex max-w-full items-center justify-center rounded-full bg-pink-100 px-1.5 py-0.5 text-center text-[9px] font-semibold text-pink-700">
           Updated
@@ -729,12 +790,13 @@ const RecordsList = ({
   );
 
   if (selectedCategory === 'residents') {
-    const residentHeaders = ['Purok', 'Head', 'Members', 'Status', 'Last Visit', 'Notes'];
-    const residentRows = categoryRecords.map((record) => [
+    const residentRecords = filterMonthRecords(categoryRecords);
+    const residentHeaders = ['Status', 'Purok', 'Head', 'Members', 'Last Visit', 'Notes'];
+    const residentRows = residentRecords.map((record) => [
+      getExportSyncStatus(record),
       formatPurokCell(record.purok),
       record.household_head || '—',
       record.total_members ?? '—',
-      getExportSyncStatus(record),
       formatLastVisit(record),
       record.notes || '—',
     ]);
@@ -743,7 +805,7 @@ const RecordsList = ({
       <div className="pb-8 min-h-screen" style={{ backgroundColor: MOBILE.bg }}>
         <PageHeader
           title="Residents"
-          subtitle={recordsSubtitle(categoryRecords.length)}
+          subtitle={recordsSubtitle(residentRecords.length)}
           onBack={() => setActiveView('home')}
           showSearch
           searchQuery={searchQuery}
@@ -753,41 +815,45 @@ const RecordsList = ({
           setShowSearchSuggestions={setShowSearchSuggestions}
           setSelectedCategory={setSelectedCategory}
           setActiveView={setActiveView}
-          excelRecords={categoryRecords}
+          excelRecords={residentRecords}
           excelHeaders={residentHeaders}
           excelRows={residentRows}
           excelFileName="nutrigrid-residents"
+          monthFilterValue={monthFilter}
+          onMonthFilterChange={setMonthFilter}
+          monthFilterLabel={monthFilterLabel}
+          monthFilterEmptyLabel={monthFilterEmptyLabel}
         />
-        {renderSelectionBar(categoryRecords, residentHeaders, residentRows, 'nutrigrid-residents')}
+        {renderSelectionBar(residentRecords, residentHeaders, residentRows, 'nutrigrid-residents')}
         <div className="px-3 pt-4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="overflow-x-auto">
               <div className="min-w-[660px]">
-                <div className="grid grid-cols-[2rem_1fr_1.2fr_0.6fr_0.7fr_1fr_1.2fr_4.5rem] gap-2 px-4 py-3 bg-gray-50 border-b border-gray-200 text-[11px] font-semibold text-gray-500 uppercase tracking-wide text-center">
+                <div className="grid grid-cols-[2rem_0.7fr_1fr_1.2fr_0.6fr_1fr_1.2fr_4.5rem] gap-2 px-4 py-3 bg-gray-50 border-b border-gray-200 text-[11px] font-semibold text-gray-500 uppercase tracking-wide text-center">
                   {selectionHeader(categoryRecords)}
+                  <span>Status</span>
                   <span>Purok</span>
                   <span>Head</span>
                   <span>Members</span>
-                  <span>Status</span>
                   <span>Last Visit</span>
                   <span>Notes</span>
                   <span className="text-right">Actions</span>
                 </div>
-                {categoryRecords.length === 0 ? (
+                {residentRecords.length === 0 ? (
                   <div className="px-4 py-10 text-center text-gray-500 text-sm">
                     {emptyRecordsMessage('No resident records yet. Tap New Visit to add one.')}
                   </div>
                 ) : (
-                  categoryRecords.map((record, idx) => (
+                  residentRecords.map((record, idx) => (
                     <div
                       key={record.id}
-                      className={`grid grid-cols-[2rem_1fr_1.2fr_0.6fr_0.7fr_1fr_1.2fr_4.5rem] gap-2 px-4 py-3 border-b border-gray-100 text-sm text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
+                      className={`grid grid-cols-[2rem_0.7fr_1fr_1.2fr_0.6fr_1fr_1.2fr_4.5rem] gap-2 px-4 py-3 border-b border-gray-100 text-sm text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
                     >
                       {selectionCell(record, idx)}
+                      <RecordSyncStatus record={record} />
                       <span className="font-medium truncate">{formatPurokCell(record.purok)}</span>
                       {updatedName(record.household_head, record)}
                       <span>{record.total_members ?? '—'}</span>
-                      <RecordSyncStatus record={record} />
                       <span className="text-xs text-gray-600">{formatLastVisit(record)}</span>
                       <ExpandableNote value={record.notes} />
                       <RecordActions record={record} />
@@ -809,6 +875,7 @@ const RecordsList = ({
 
   if (selectedCategory === 'environmental') {
     const environmentalColumns = [
+      ['syncStatus', 'Status'],
       ['purok', 'Purok'],
       ['totalHH', 'Total HH'], ['totalFamilies', 'Total Families'], ['maleCount', 'Male'],
       ['femaleCount', 'Female'], ['totalPopulation', 'Total Population'], ['hhWithOccupation', 'Occupation'],
@@ -855,11 +922,11 @@ const RecordsList = ({
           setActiveView={setActiveView}
           excelRecords={allEnvironmentalRecords}
           excelHeaders={environmentalColumns
-            .filter(([key]) => key !== 'actions')
+            .filter(([key]) => key !== 'actions' && key !== 'syncStatus')
             .map(([, label]) => label)}
           excelRows={adminRecords.map((record) =>
             environmentalColumns
-              .filter(([key]) => key !== 'actions')
+              .filter(([key]) => key !== 'actions' && key !== 'syncStatus')
               .map(([key]) => checkmarkKeys.has(key)
                 ? (record[key] ? '✓' : '')
                 : record[key] ?? '—')
@@ -898,10 +965,13 @@ const RecordsList = ({
                               <span className="text-gray-300" aria-hidden="true">—</span>
                             )}
                           </div>
+                        ) : key === 'syncStatus' ? (
+                          <span key={key} className="flex min-w-0 items-center justify-center">
+                            <RecordSyncStatus record={record._raw || record} />
+                          </span>
                         ) : key === 'purok' ? (
                           <span key={key} className="flex min-w-0 flex-col items-center gap-1">
-                            {key === 'purok' ? formatPurokCell(record[key]) : record[key] || '—'}
-                            <RecordSyncStatus record={record._raw || record} />
+                            {formatPurokCell(record[key])}
                           </span>
                         ) : key === 'notes' ? (
                           <ExpandableNote key={key} value={record.notes} />
@@ -934,7 +1004,9 @@ const RecordsList = ({
   }
 
   if (selectedCategory === 'pregnantwoman') {
-    const allPwRecords = mergeWithLegacyFiltered(categoryRecords, 'records_pregnant_woman');
+    const allPwRecords = filterMonthRecords(
+      mergeWithLegacyFiltered(categoryRecords, 'records_pregnant_woman')
+    );
 
     const pwHeader = [
       'Purok',
@@ -1003,15 +1075,19 @@ const RecordsList = ({
           excelHeaders={pwHeader}
           excelRows={pwRows}
           excelFileName="nutrigrid-pregnant-women"
+          monthFilterValue={monthFilter}
+          onMonthFilterChange={setMonthFilter}
+          monthFilterLabel={monthFilterLabel}
+          monthFilterEmptyLabel={monthFilterEmptyLabel}
         />
         {renderSelectionBar(allPwRecords, pwHeader, pwRows, 'nutrigrid-pregnant-women')}
         <div className="px-3 pt-4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="overflow-x-auto">
               <div className="min-w-[1700px]">
-                <div className="grid grid-cols-[repeat(24,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wide text-center">
+                <div className="grid grid-cols-[repeat(25,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wide text-center">
                   {selectionHeader(allPwRecords)}
-                  {[...pwHeader, 'Actions'].map((label) => (
+                  {['Status', ...pwHeader, 'Actions'].map((label) => (
                     <span key={label} className="truncate">
                       {label}
                     </span>
@@ -1025,9 +1101,10 @@ const RecordsList = ({
                   allPwRecords.map((record, idx) => (
                     <div
                       key={record.id ?? idx}
-                      className={`grid grid-cols-[repeat(24,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
+                      className={`grid grid-cols-[repeat(25,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
                     >
                       {selectionCell(record, idx)}
+                      <RecordSyncStatus record={record._raw || record} />
                       <span>{formatPurokCell(record.purok)}</span>
                       <span>{formatTableDate(record.date_of_registration)}</span>
                       <span className="truncate">{record.family_serial_number || '—'}</span>
@@ -1068,7 +1145,9 @@ const RecordsList = ({
   }
 
   if (selectedCategory === 'lactatingwoman') {
-    const allLwRecords = mergeWithLegacyFiltered(categoryRecords, 'records_lactating_woman');
+    const allLwRecords = filterMonthRecords(
+      mergeWithLegacyFiltered(categoryRecords, 'records_lactating_woman')
+    );
 
     const lwHeader = [
       'No',
@@ -1135,15 +1214,19 @@ const RecordsList = ({
           excelHeaders={lwHeader}
           excelRows={lwRows}
           excelFileName="nutrigrid-lactating-women"
+          monthFilterValue={monthFilter}
+          onMonthFilterChange={setMonthFilter}
+          monthFilterLabel={monthFilterLabel}
+          monthFilterEmptyLabel={monthFilterEmptyLabel}
         />
         {renderSelectionBar(allLwRecords, lwHeader, lwRows, 'nutrigrid-lactating-women')}
         <div className="px-3 pt-4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="overflow-x-auto">
               <div className="min-w-[1600px]">
-                <div className="grid grid-cols-[repeat(23,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wide text-center">
+                <div className="grid grid-cols-[repeat(24,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wide text-center">
                   {selectionHeader(allLwRecords)}
-                  {[...lwHeader, 'Actions'].map((label) => (
+                  {[lwHeader[0], 'Status', ...lwHeader.slice(1), 'Actions'].map((label) => (
                     <span key={label} className="truncate">
                       {label}
                     </span>
@@ -1157,10 +1240,11 @@ const RecordsList = ({
                   allLwRecords.map((record, idx) => (
                     <div
                       key={record.id ?? idx}
-                      className={`grid grid-cols-[repeat(23,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
+                      className={`grid grid-cols-[repeat(24,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
                     >
                       {selectionCell(record, idx)}
                       <span>{idx + 1}</span>
+                      <RecordSyncStatus record={record._raw || record} />
                       <span>{formatPurokCell(record.purok)}</span>
                       <span>{formatTableDate(record.date_of_registration)}</span>
                       <span className="truncate">{record.family_serial_number || '—'}</span>
@@ -1199,6 +1283,7 @@ const RecordsList = ({
   }
 
   if (selectedCategory === 'monthlynatal') {
+    const natalityRecords = filterMonthRecords(categoryRecords);
     const natalityHeader = [
       'Month',
       'Purok',
@@ -1224,7 +1309,7 @@ const RecordsList = ({
       'Newborn Babies',
       'Remarks',
     ];
-    const natalityRows = categoryRecords.map((record) => [
+    const natalityRows = natalityRecords.map((record) => [
       formatMonth(record.month),
       formatPurokCell(record.purok),
       record.mother_name || '—',
@@ -1254,7 +1339,7 @@ const RecordsList = ({
       <div className="pb-8 min-h-screen" style={{ backgroundColor: MOBILE.bg }}>
         <PageHeader
           title="Monthly Natality"
-          subtitle={recordsSubtitle(categoryRecords.length)}
+          subtitle={recordsSubtitle(natalityRecords.length)}
           onBack={() => setActiveView('home')}
           showSearch
           searchQuery={searchQuery}
@@ -1264,33 +1349,38 @@ const RecordsList = ({
           setShowSearchSuggestions={setShowSearchSuggestions}
           setSelectedCategory={setSelectedCategory}
           setActiveView={setActiveView}
-          excelRecords={categoryRecords}
+          excelRecords={natalityRecords}
           excelHeaders={natalityHeader}
           excelRows={natalityRows}
           excelFileName="nutrigrid-monthly-natality"
+          monthFilterValue={monthFilter}
+          onMonthFilterChange={setMonthFilter}
+          monthFilterLabel={monthFilterLabel}
+          monthFilterEmptyLabel={monthFilterEmptyLabel}
         />
-        {renderSelectionBar(categoryRecords, natalityHeader, natalityRows, 'nutrigrid-monthly-natality')}
+        {renderSelectionBar(natalityRecords, natalityHeader, natalityRows, 'nutrigrid-monthly-natality')}
         <div className="px-3 pt-4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="overflow-x-auto">
               <div className="min-w-[1900px]">
-                <div className="grid grid-cols-[repeat(25,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-amber-50 border-b border-amber-200 text-[10px] font-semibold text-amber-900 uppercase tracking-wide text-center">
+                <div className="grid grid-cols-[repeat(26,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-amber-50 border-b border-amber-200 text-[10px] font-semibold text-amber-900 uppercase tracking-wide text-center">
                   {selectionHeader(categoryRecords)}
-                  {[...natalityHeader, 'Actions'].map((label) => (
+                  {['Status', ...natalityHeader, 'Actions'].map((label) => (
                     <span key={label} className="truncate">{label}</span>
                   ))}
                 </div>
-                {categoryRecords.length === 0 ? (
+                {natalityRecords.length === 0 ? (
                   <div className="px-4 py-10 text-center text-gray-500 text-sm">
                     {emptyRecordsMessage('No natality records yet. Tap New Visit to add one.')}
                   </div>
                 ) : (
-                  categoryRecords.map((record, idx) => (
+                  natalityRecords.map((record, idx) => (
                     <div
                       key={record.id ?? idx}
-                      className={`grid grid-cols-[repeat(25,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
+                      className={`grid grid-cols-[repeat(26,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
                     >
                       {selectionCell(record, idx)}
+                      <RecordSyncStatus record={record._raw || record} />
                       <span className="truncate">{formatMonth(record.month)}</span>
                       <span>{formatPurokCell(record.purok)}</span>
                       {updatedName(record.mother_name, record)}
@@ -1332,7 +1422,9 @@ const RecordsList = ({
   }
 
   if (selectedCategory === 'infantfeeding') {
-    const allIfRecords = mergeWithLegacyFiltered(categoryRecords, 'records_infant_feeding');
+    const allIfRecords = filterMonthRecords(
+      mergeWithLegacyFiltered(categoryRecords, 'records_infant_feeding')
+    );
 
     const ifHeader = [
       'Purok',
@@ -1387,15 +1479,19 @@ const RecordsList = ({
           excelHeaders={ifHeader}
           excelRows={ifRows}
           excelFileName="nutrigrid-infant-feeding"
+          monthFilterValue={monthFilter}
+          onMonthFilterChange={setMonthFilter}
+          monthFilterLabel={monthFilterLabel}
+          monthFilterEmptyLabel={monthFilterEmptyLabel}
         />
         {renderSelectionBar(allIfRecords, ifHeader, ifRows, 'nutrigrid-infant-feeding')}
         <div className="px-3 pt-4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="overflow-x-auto">
               <div className="min-w-[1400px]">
-                <div className="grid grid-cols-[repeat(17,minmax(5rem,1fr))] gap-1 px-3 py-3 bg-pink-50 border-b border-pink-200 text-[10px] font-semibold text-pink-900 uppercase tracking-wide text-center">
+                <div className="grid grid-cols-[repeat(18,minmax(5rem,1fr))] gap-1 px-3 py-3 bg-pink-50 border-b border-pink-200 text-[10px] font-semibold text-pink-900 uppercase tracking-wide text-center">
                   {selectionHeader(allIfRecords)}
-                  {[...ifHeader, 'Actions'].map((label) => (
+                  {['Status', ...ifHeader, 'Actions'].map((label) => (
                     <span key={label} className="truncate">{label}</span>
                   ))}
                 </div>
@@ -1407,9 +1503,10 @@ const RecordsList = ({
                   allIfRecords.map((record, idx) => (
                     <div
                       key={record.id ?? idx}
-                      className={`grid grid-cols-[repeat(17,minmax(5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
+                      className={`grid grid-cols-[repeat(18,minmax(5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
                     >
                       {selectionCell(record, idx)}
+                      <RecordSyncStatus record={record._raw || record} />
                       <span>{formatPurokCell(record.purok)}</span>
                       <span>{String(idx + 1).padStart(2, '0')}</span>
                       <span>{record.visit_date || '—'}</span>
@@ -1611,6 +1708,7 @@ const HomeScreen = ({
     ...category,
     records: getUserRecords(storageKeyForCategory(category.id), currentUserId),
   }));
+  const personNameRecords = userCategoryRecords.flatMap(({ records }) => records);
   const [assignedTasks, setAssignedTasks] = useState([]);
   const [pushPermission, setPushPermission] = useState(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
@@ -2571,6 +2669,7 @@ const HomeScreen = ({
                   currentLocation={currentLocation}
                   userName={userName}
                   assignedPurok={assignedPurok}
+                  personNameRecords={personNameRecords}
                 />
               )}
               {selectedCategory === 'residents' && (
@@ -2582,7 +2681,7 @@ const HomeScreen = ({
                   userName={userName}
                   initialData={editingRecord}
                   assignedPurok={assignedPurok}
-                  residentSuggestions={residentRecords}
+                  personNameRecords={personNameRecords}
                 />
               )}
               {selectedCategory === 'infantfeeding' && (
@@ -2594,6 +2693,7 @@ const HomeScreen = ({
                   userName={userName}
                   initialData={editingRecord}
                   assignedPurok={assignedPurok}
+                  personNameRecords={personNameRecords}
                 />
               )}
               {selectedCategory === 'lactatingwoman' && (
@@ -2605,6 +2705,7 @@ const HomeScreen = ({
                   userName={userName}
                   initialData={editingRecord}
                   assignedPurok={assignedPurok}
+                  personNameRecords={personNameRecords}
                 />
               )}
               {selectedCategory === 'pregnantwoman' && (
@@ -2616,6 +2717,7 @@ const HomeScreen = ({
                   userName={userName}
                   initialData={editingRecord}
                   assignedPurok={assignedPurok}
+                  personNameRecords={personNameRecords}
                 />
               )}
               {selectedCategory === 'monthlynatal' && (
@@ -2627,6 +2729,7 @@ const HomeScreen = ({
                   userName={userName}
                   initialData={editingRecord}
                   assignedPurok={assignedPurok}
+                  personNameRecords={personNameRecords}
                 />
               )}
             </div>
@@ -3012,9 +3115,12 @@ const NutriGridMobile = () => {
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error && navigator.onLine) throw new Error(`Could not restore sign-in session: ${error.message}`);
         if (error) console.warn('Restoring the saved sign-in session while offline:', error.message);
-        const userData = session
-          ? await restoreSupabaseSession(session)
-          : await restoreSupabaseSession(null, { allowCachedProfile: true });
+        if (!session) {
+          const cachedUser = await restoreSupabaseSession(null, { allowCachedProfile: true });
+          setAppState(cachedUser ? 'signin' : 'welcome');
+          return;
+        }
+        const userData = await restoreSupabaseSession(session);
         if (userData) await restoreUser(userData);
         else setAppState('welcome');
       } catch (error) {
@@ -3273,6 +3379,11 @@ const NutriGridMobile = () => {
         errors: [...(deletionResult.errors || []), ...(recordResult.errors || [])],
         skipped: deletionResult.skipped || recordResult.skipped,
       };
+      if (result.skipped === 'not-signed-in' && isAuthenticated && navigator.onLine) {
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+        setAppState('signin');
+      }
       if (currentUser?.id) {
         const pullResult = await pullUserRecordsFromSupabase(currentUser.id);
         pulledRecords = pullResult.records || 0;
@@ -3294,9 +3405,7 @@ const NutriGridMobile = () => {
       if (notify) {
         if (result.skipped === 'offline') {
           alert('You are offline. Records will sync when the connection returns.');
-        } else if (result.skipped === 'not-signed-in') {
-          alert('Sign in before syncing records to Supabase.');
-        } else if (result.errors?.length) {
+        } else if (result.skipped !== 'not-signed-in' && result.errors?.length) {
           const firstError = result.errors[0];
           const remainingErrors = result.errors.length - 1;
           alert(

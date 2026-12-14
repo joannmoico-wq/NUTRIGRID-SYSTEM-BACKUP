@@ -11,6 +11,7 @@ import {
   upsertRecord,
   storageKeyForCategory,
 } from './bnsStorage';
+import { getSupabaseAuthStorageKey } from './authSessionStorage';
 import { normalizePurokName } from './purok';
 
 const TABLE_BY_CATEGORY = {
@@ -613,8 +614,7 @@ async function queueOfflineRecord(category, table, record, session) {
     payload: queuedPayload,
     supabaseUrl,
     supabaseAnonKey,
-    accessToken: activeSession.access_token,
-    expiresAt: activeSession.expires_at ? activeSession.expires_at * 1000 : 0,
+    authStorageKey: getSupabaseAuthStorageKey(),
     queuedAt: new Date().toISOString(),
   });
 }

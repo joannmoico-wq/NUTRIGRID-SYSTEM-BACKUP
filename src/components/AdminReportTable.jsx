@@ -8,6 +8,8 @@ import {
   PUROK_FILTER_OPTIONS,
 } from '../utils/purok';
 import { getRecordSyncStatus, isRecordEdited } from '../utils/bnsStorage';
+import { filterRecordsByMonth } from '../utils/monthFilter';
+import MonthYearPicker from './MonthYearPicker';
 
 export const REPORT_META = {
   barangay: 'ALAWIHAO',
@@ -165,19 +167,27 @@ export default function AdminReportTable({
   minTableWidth = 720,
   showPurokFilter = true,
   showSyncStatus = true,
+  showUpdatedStatus = true,
+  getMonthFilterDate,
+  monthFilterLabel = 'Filter records by month and year',
+  monthFilterEmptyLabel = 'All months',
   purokFilter: controlledPurokFilter,
   onPurokFilterChange,
 }) {
   const [localPurokFilter, setLocalPurokFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
   const [viewingRecord, setViewingRecord] = useState(null);
   const [highlightedRecordId, setHighlightedRecordId] = useState(null);
   const purokFilter = controlledPurokFilter ?? localPurokFilter;
   const setPurokFilter = onPurokFilterChange || setLocalPurokFilter;
+  const monthFilteredData = getMonthFilterDate
+    ? filterRecordsByMonth(data, monthFilter, getMonthFilterDate)
+    : data;
   const visibleData = showPurokFilter && purokFilter === '__sorted__'
-    ? [...data].sort(comparePurokRecords)
+    ? [...monthFilteredData].sort(comparePurokRecords)
     : showPurokFilter && purokFilter
-      ? data.filter((row) => normalizeEnvironmentalPurokName(row.purok) === purokFilter)
-      : data;
+      ? monthFilteredData.filter((row) => normalizeEnvironmentalPurokName(row.purok) === purokFilter)
+      : monthFilteredData;
   const showActions = Boolean(allowView || onEdit || onDelete);
   const totalColumns = columnKeys.length + (showActions ? 1 : 0);
   const nameColumnNames = new Set([
@@ -267,6 +277,16 @@ export default function AdminReportTable({
           <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
             {visibleData.length} record(s)
           </span>
+          {getMonthFilterDate && (
+            <MonthYearPicker
+              value={monthFilter}
+              onChange={setMonthFilter}
+              label={monthFilterLabel}
+              emptyLabel={monthFilterEmptyLabel}
+              darkMode={darkMode}
+              compact
+            />
+          )}
           {showPurokFilter && (
             <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
               <span>Filter:</span>
@@ -343,7 +363,7 @@ export default function AdminReportTable({
                   colSpan={totalColumns}
                   className={`${tdClass} py-10 text-center text-sm text-gray-500 dark:text-gray-400`}
                 >
-                  {emptyMessage}
+                  {monthFilter ? 'No records match the selected month.' : emptyMessage}
                 </td>
               </tr>
             ) : (
@@ -379,7 +399,9 @@ export default function AdminReportTable({
                                 {syncStatusDetails.label}
                               </span>
                             )}
-                            {key === updatedColumn && isRecordEdited(row._raw || row) && (
+                            {showUpdatedStatus &&
+                              key === updatedColumn &&
+                              isRecordEdited(row._raw || row) && (
                               <span className="inline-flex shrink-0 items-center justify-center rounded-full bg-pink-100 px-1.5 py-0.5 text-[9px] font-semibold text-pink-700">
                                 Updated
                               </span>

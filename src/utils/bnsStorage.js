@@ -580,7 +580,7 @@ const NON_SEARCHABLE_FIELDS = new Set([
 const SEARCH_FIELDS_BY_CATEGORY = {
   residents: ['household_head', 'purok', 'total_members', 'visit_date', 'head', 'members', 'lastVisit'],
   environmental: [
-    'purok', 'total_hh', 'total_families', 'compost_pit', 'garbage_collect', 'garbage_others',
+    'purok', 'household_head', 'total_hh', 'total_families', 'compost_pit', 'garbage_collect', 'garbage_others',
     'water_level_i', 'water_level_ii', 'water_level_iii', 'without_potable_water',
     'toilet_sanitary', 'toilet_not_sanitary', 'selling_iodized_sari', 'selling_fortified_grocery',
     'selling_fortified_sari', 'selling_fortified_carenderia', 'selling_fortified_hotel',

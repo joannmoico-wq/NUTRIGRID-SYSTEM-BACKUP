@@ -41,12 +41,12 @@ import AdminTasks from './AdminTasks';
 import BhwAccountsPage from './BhwAccountsPage';
 import AdminReportTable, { ACTIONS_HEAD_CELL, ExpandableNote, ReportHeader, REPORT_META } from './AdminReportTable';
 import InteractiveMapComponent from './InteractiveMapComponent';
-import AdminDocuments from './AdminDocuments';
 import ReportExportActions from './ReportExportActions';
 import ConfirmActionDialog from './ConfirmActionDialog';
 import RecordSyncStatus from './RecordSyncStatus';
 import { ImportRecordsExcelButton } from './RecordExcelActions';
 import { normalizeImportedRecordHeaders } from '../utils/recordExcel';
+import { getDeliveryCountsByQuarter } from '../utils/monthlyReportCalculations';
 import {
   Home,
   Users,
@@ -72,7 +72,6 @@ import {
   PersonStanding,
   CalendarDays,
   BarChart3,
-  Folder,
   ClipboardCheck,
   ClipboardList,
   TrendingDown,
@@ -366,10 +365,6 @@ const AdminHeader = ({
                 setTabSearchTerm('tasks', '');
                 setSearchResults([]);
                 setActiveTab('tasks');
-              } else if (record.categoryId === 'documents') {
-                setTabSearchTerm('documents', record.data.name || '');
-                setActiveTab('documents');
-                setShowSearchSuggestions(false);
               } else {
                 if (record.tab) setTabSearchTerm(record.tab, searchTerm);
                 setShowSearchSuggestions(false);
@@ -378,13 +373,7 @@ const AdminHeader = ({
             }}
             onFocusSuggestions={() => setShowSearchSuggestions(true)}
             onBlurSuggestions={() => setShowSearchSuggestions(false)}
-            placeholder={
-              activeTab === 'tasks'
-                ? 'Search tasks...'
-                : activeTab === 'documents'
-                  ? 'Search documents...'
-                  : 'Search records...'
-            }
+            placeholder={activeTab === 'tasks' ? 'Search tasks...' : 'Search records...'}
             emptyMessage="No matching records"
             widthClass="w-36 sm:w-56 md:w-72 lg:w-80"
             tone="admin"
@@ -1186,89 +1175,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     monthlyReportData,
   } = adminData;
 
-  const pwaPhotoDocuments = useMemo(() => {
-    const categories = [
-      { id: 'residents', label: 'Residents', storageKey: STORAGE_KEYS.residents, records: households },
-      { id: 'environmental', label: 'Environmental Sanitation', storageKey: STORAGE_KEYS.environmental, records: environmentalSanitationData },
-      { id: 'infantfeeding', label: 'Infant Feeding', storageKey: STORAGE_KEYS.infantfeeding, records: infantFeedingData },
-      { id: 'lactatingwoman', label: 'Lactating Woman', storageKey: STORAGE_KEYS.lactatingwoman, records: lactatingWomenData },
-      { id: 'pregnantwoman', label: 'Pregnant Woman', storageKey: STORAGE_KEYS.pregnantwoman, records: pregnantWomenData },
-      { id: 'monthlynatal', label: 'Monthly Natality', storageKey: STORAGE_KEYS.monthlynatal, records: natalityData },
-    ];
-
-    return categories.flatMap(({ id, label, storageKey, records }) => {
-      const localRecordsById = new Map(
-        getRecords(storageKey).map((record) => [String(record.id), record])
-      );
-      return (records || []).flatMap((record, index) => {
-        const raw = record._raw || record;
-        const localRaw = localRecordsById.get(String(record.id)) || {};
-        const image = raw.photo_url ||
-          raw.residents_photo ||
-          raw.environmental_sanitation_photo ||
-          raw.residentsPhoto ||
-          localRaw.photo_url ||
-          localRaw.residents_photo ||
-          localRaw.environmental_sanitation_photo ||
-          record.environmentalSanitationPhoto;
-        if (
-          typeof image !== 'string' ||
-          (!image.startsWith('data:image/') && !/^https?:\/\//i.test(image))
-        ) return [];
-
-        const personName = raw.household_head ||
-          raw.child_name ||
-          raw.mother_name ||
-          [raw.first_name, raw.middle_name, raw.last_name].filter(Boolean).join(' ') ||
-          `Record ${record.id ?? index + 1}`;
-        const dateValue = raw.updated_at ||
-          raw.created_at ||
-          raw.visit_date ||
-          raw.date_of_registration ||
-          raw.dow ||
-          raw.month ||
-          '';
-        const monthMatch = String(dateValue).match(/^(20\d{2})[-/](\d{1,2})/);
-        const monthKey = monthMatch
-          ? `${monthMatch[1]}-${monthMatch[2].padStart(2, '0')}`
-          : '';
-        const parsedDate = dateValue
-          ? new Date(/^\d{4}-\d{2}$/.test(String(dateValue)) ? `${dateValue}-01` : dateValue)
-          : null;
-        const addedAt = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.getTime() : 0;
-        const extension = image.match(/^data:image\/([a-z0-9.+-]+);/i)?.[1] ||
-          image.match(/\.([a-z0-9]+)(?:[?#]|$)/i)?.[1] ||
-          'jpeg';
-        const size = image.startsWith('data:image/')
-          ? Math.round(((image.split(',')[1] || '').length * 3) / 4)
-          : 0;
-
-        return [{
-          id: `pwa-photo-${id}-${record.id ?? index}`,
-          name: `${label} - ${personName}.${extension}`,
-          path: `${label} / ${personName}`,
-          type: `image/${extension === 'jpg' ? 'jpeg' : extension}`,
-          size,
-          addedAt,
-          monthKey,
-          recordDate: dateValue,
-          url: image,
-          source: 'PWA',
-          category: id,
-          categoryLabel: label,
-          recordId: record.id,
-        }];
-      });
-    });
-  }, [
-    households,
-    environmentalSanitationData,
-    infantFeedingData,
-    lactatingWomenData,
-    pregnantWomenData,
-    natalityData,
-  ]);
-
   const refreshData = () => setAdminData(reloadAllAdminData(currentUserId));
 
   useEffect(() => {
@@ -1541,7 +1447,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   const performSearch = (query) => {
     setTabSearchTerm(activeTab, query);
     setSearchResults(
-      query.trim() && !['tasks', 'documents'].includes(activeTab)
+      query.trim() && activeTab !== 'tasks'
         ? performRecordSearch(buildSavedRecords(), query)
         : []
     );
@@ -1558,7 +1464,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     });
   }, []);
   useEffect(() => {
-    if (!['tasks', 'documents'].includes(activeTab)) {
+    if (activeTab !== 'tasks') {
       setSearchResults(
         searchTerm.trim() ? performRecordSearch(buildSavedRecords(), searchTerm) : []
       );
@@ -1975,66 +1881,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     setAdminConfirmation({ message, action, ...options });
   };
 
-  const requestPwaPhotoDeletion = (photo) => {
-    const categoryStorageKeys = {
-      residents: STORAGE_KEYS.residents,
-      environmental: STORAGE_KEYS.environmental,
-      infantfeeding: STORAGE_KEYS.infantfeeding,
-      lactatingwoman: STORAGE_KEYS.lactatingwoman,
-      pregnantwoman: STORAGE_KEYS.pregnantwoman,
-      monthlynatal: STORAGE_KEYS.monthlynatal,
-    };
-    const storageKey = categoryStorageKeys[photo.category];
-    const record = storageKey && getRecords(storageKey).find(
-      (item) => String(item.id) === String(photo.recordId)
-    );
-    if (!record) {
-      alert('Could not find the record for this photo. Refresh the dashboard and try again.');
-      return;
-    }
-
-    requestAdminConfirmation(
-      `Remove the photo from "${photo.name}"? The rest of the record will be kept.`,
-      async () => {
-        const editedAt = new Date().toISOString();
-        const updatedRecord = {
-          ...record,
-          photo_url: null,
-          residents_photo: null,
-          environmental_sanitation_photo: null,
-          updated_at: editedAt,
-          last_edited_at: editedAt,
-          synced: false,
-          status: 'pending',
-        };
-        upsertRecord(storageKey, updatedRecord);
-        refreshData();
-
-        if (!navigator.onLine) {
-          alert('Photo removed on this device. The change will sync to Supabase when you are back online.');
-          return;
-        }
-
-        try {
-          const syncError = await syncSingleRecord(photo.category, updatedRecord, {
-            includeShared: true,
-          });
-          if (syncError) {
-            console.error('Photo removal is saved locally and waiting to sync:', syncError);
-            alert(`Photo removed on this device, but could not sync to Supabase: ${syncError}`);
-            return;
-          }
-          upsertRecord(storageKey, { ...updatedRecord, synced: true, status: 'Synced' });
-          refreshData();
-        } catch (syncError) {
-          console.error('Photo removal is saved locally and waiting to sync:', syncError);
-          alert('Photo removed on this device, but could not sync to Supabase. Check the connection and try again.');
-        }
-      },
-      { title: 'Delete photo', confirmLabel: 'Delete photo', destructive: true }
-    );
-  };
-
   const confirmAdminAction = async (actionKey = 'action') => {
     if (!adminConfirmation) return;
     const confirmation = adminConfirmation;
@@ -2430,6 +2276,10 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   };
 
   const autoMonthlyReportData = useMemo(() => {
+    const deliveryCountsByQuarter = getDeliveryCountsByQuarter(
+      lactatingWomenData,
+      REPORT_META.reportYear
+    );
     const sourceRows = [
       ['monthlynatal', natalityData],
       ['pregnantwoman', pregnantWomenData],
@@ -2534,7 +2384,16 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       const next = { ...row };
       const values = derived.get(`${Number(row.reportQuarter || 1)}:${row.slug}`);
       if (row.isHeader) return next;
-      if (categoryDerivedSlugs.has(row.slug)) {
+      if (row.slug === 'deliveries') {
+        Object.assign(next, deliveryCountsByQuarter.get(Number(row.reportQuarter || 1)) || {
+          m1M: 0,
+          m1F: 0,
+          m2M: 0,
+          m2F: 0,
+          m3M: 0,
+          m3F: 0,
+        });
+      } else if (categoryDerivedSlugs.has(row.slug)) {
         Object.assign(next, values || {
           m1M: 0,
           m1F: 0,
@@ -2614,7 +2473,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     { id: 'pregnantWoman', icon: Heart, label: 'Pregnant Woman' },
     { id: 'monthlyNatality', icon: CalendarDays, label: 'Monthly Natality' },
     { id: 'monthlyReport', icon: BarChart3, label: 'Monthly Report' },
-    { id: 'documents', icon: Folder, label: 'Documents' },
     { id: 'tasks', icon: ClipboardCheck, label: 'Tasks' },
   ];
 
@@ -3644,6 +3502,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         }
         purokFilter={adminPurokFilter}
         onPurokFilterChange={setAdminPurokFilter}
+        getMonthFilterDate={(row) => {
+          const raw = row._raw || row;
+          return raw.visit_date || raw.last_visit || raw.lastVisit || row.lastVisit || raw.created_at;
+        }}
+        monthFilterLabel="Filter residents by Last Visit month and year"
+        monthFilterEmptyLabel="LAST VISIT"
         columnKeys={['purok', 'head', 'members', 'lastVisit', 'notes']}
         singleRowHeaders={['Purok', 'Household Head', 'Members', 'Last Visit', 'Notes']}
         reportHeader={
@@ -3745,6 +3609,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         }
         getCellValue={(row, key) => row[key] ?? 0}
         showSyncStatus={false}
+        showUpdatedStatus={false}
         showPurokFilter={false}
         emptyMessage={searchTerm.trim() ? 'No records match your search.' : 'No records yet.'}
         minTableWidth={1100}
@@ -3803,6 +3668,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       }
       purokFilter={adminPurokFilter}
       onPurokFilterChange={setAdminPurokFilter}
+      getMonthFilterDate={(row) => {
+        const raw = row._raw || row;
+        return raw.visit_date || raw.date_of_visit || raw.created_at || row.visitDate;
+      }}
+      monthFilterLabel="Filter Infant Feeding by Date of Visit month and year"
+      monthFilterEmptyLabel="DATE OF VISIT"
       columnKeys={['no', 'purok', 'visitDate', 'motherName', 'childName', 'week1', 'month1', 'month2', 'month3', 'month4', 'month5', 'month6', 'month7', 'month8', 'notes']}
       headRows={infantFeedingHeadRows}
       legend="Code: E — Exclusive Breastfeeding | M — Mixed Feeding | N — Not Breastfeeding"
@@ -3899,6 +3770,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       }
       purokFilter={adminPurokFilter}
       onPurokFilterChange={setAdminPurokFilter}
+      getMonthFilterDate={(row) => {
+        const raw = row._raw || row;
+        return raw.date_of_registration || raw.registration_date || row.dateRegistration || raw.created_at;
+      }}
+      monthFilterLabel="Filter Lactating Women by Date of Registration month and year"
+      monthFilterEmptyLabel="DATE OF REG"
       columnKeys={[
         'no',
         'purok',
@@ -4001,6 +3878,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       }
       purokFilter={adminPurokFilter}
       onPurokFilterChange={setAdminPurokFilter}
+      getMonthFilterDate={(row) => {
+        const raw = row._raw || row;
+        return raw.date_of_registration || raw.registration_date || row.dateRegistration || raw.created_at;
+      }}
+      monthFilterLabel="Filter Pregnant Women by Date of Registration month and year"
+      monthFilterEmptyLabel="DATE OF REG"
       columnKeys={[
         'no',
         'purok',
@@ -4141,6 +4024,11 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     <AdminReportTable
       darkMode={darkMode}
       data={filteredNatality}
+      getMonthFilterDate={(row) => {
+        const raw = row._raw || row;
+        return [raw.month, row.month, raw.dow, raw.created_at].find((value) => value && value !== '—');
+      }}
+      monthFilterLabel="Filter Monthly Natality by Month and year"
       recordCategory="monthlynatal"
       allowView
       scrollToRecordId={notificationTarget?.tab === 'monthlyNatality' ? notificationTarget.rowId : undefined}
@@ -4359,13 +4247,28 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     pregnantWoman: 'Pregnant Woman',
     monthlyNatality: 'Monthly Natality',
     monthlyReport: 'Monthly Report',
-    documents: 'Documents',
     tasks: 'Tasks',
     activityLogs: 'Activity Logs',
     users: 'BHW Account Management',
   };
 
   const AdminCategoryForm = adminFormCategory ? getCategoryForm(adminFormCategory) : null;
+  const personNameRecords = useMemo(
+    () => [
+      ...households,
+      ...pregnantWomenData,
+      ...infantFeedingData,
+      ...lactatingWomenData,
+      ...natalityData,
+    ],
+    [
+      households,
+      pregnantWomenData,
+      infantFeedingData,
+      lactatingWomenData,
+      natalityData,
+    ]
+  );
 
   return (
     <div
@@ -4451,15 +4354,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
             {activeTab === 'pregnantWoman' && PregnantWomen()}
             {activeTab === 'monthlyNatality' && MonthlyNatality()}
             {activeTab === 'monthlyReport' && MonthlyReport()}
-            {activeTab === 'documents' && (
-              <AdminDocuments
-                darkMode={darkMode}
-                searchQuery={searchTerm}
-                onSearchResultsChange={handleSearchResultsChange}
-                pwaPhotos={pwaPhotoDocuments}
-                onDeletePwaPhoto={requestPwaPhotoDeletion}
-              />
-            )}
             {activeTab === 'activityLogs' && (
               <ActivityLogsPage
                 logs={activityLogsForMonth}
@@ -4522,7 +4416,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                 initialData={adminEditingRecord}
                 onSubmit={handleAdminCategoryFormSubmit}
                 onCancel={closeCategoryForm}
-                residentSuggestions={adminFormCategory === 'residents' ? getRecords(STORAGE_KEYS.residents) : []}
+                personNameRecords={personNameRecords}
+                enablePersonNameAutofill={adminFormCategory !== 'environmental'}
               />
             </div>
           </section>

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 
 const MONTH_NAMES = [
@@ -14,6 +15,7 @@ export default function MonthYearPicker({
   value,
   onChange,
   label,
+  emptyLabel = 'All months',
   darkMode = false,
   minYear = 2000,
   maxYear,
@@ -23,6 +25,8 @@ export default function MonthYearPicker({
 }) {
   const [open, setOpen] = useState(false);
   const pickerRef = useRef(null);
+  const panelRef = useRef(null);
+  const [panelPosition, setPanelPosition] = useState(null);
   const now = new Date();
   const [selectedYear, selectedMonth] = /^\d{4}-\d{2}$/.test(value || '')
     ? value.split('-').map(Number)
@@ -34,12 +38,15 @@ export default function MonthYearPicker({
         month: compact ? 'short' : 'long',
         year: 'numeric',
       })
-    : 'All months';
+    : emptyLabel;
 
   useEffect(() => {
     if (!open) return undefined;
     const handlePointerDown = (event) => {
-      if (!pickerRef.current?.contains(event.target)) setOpen(false);
+      if (
+        !pickerRef.current?.contains(event.target) &&
+        !panelRef.current?.contains(event.target)
+      ) setOpen(false);
     };
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') setOpen(false);
@@ -51,6 +58,42 @@ export default function MonthYearPicker({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('touchstart', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPanelPosition(null);
+      return undefined;
+    }
+
+    const updatePanelPosition = () => {
+      const bounds = pickerRef.current?.getBoundingClientRect();
+      if (!bounds) return;
+
+      const width = Math.min(288, window.innerWidth - 16);
+      const panelHeight = panelRef.current?.getBoundingClientRect().height || 240;
+      const spaceBelow = window.innerHeight - bounds.bottom - 8;
+      const openAbove = spaceBelow < panelHeight && bounds.top > panelHeight + 8;
+      const top = openAbove
+        ? bounds.top - panelHeight - 8
+        : Math.max(8, Math.min(bounds.bottom + 8, window.innerHeight - panelHeight - 8));
+      const left = Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8));
+
+      setPanelPosition({
+        top,
+        left,
+        width,
+        maxHeight: Math.max(0, window.innerHeight - 16),
+      });
+    };
+
+    updatePanelPosition();
+    window.addEventListener('resize', updatePanelPosition);
+    window.addEventListener('scroll', updatePanelPosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePanelPosition);
+      window.removeEventListener('scroll', updatePanelPosition, true);
     };
   }, [open]);
 
@@ -77,11 +120,20 @@ export default function MonthYearPicker({
         <span className="whitespace-nowrap">{selectedLabel}</span>
         <ChevronDown size={chevronSize} aria-hidden="true" />
       </button>
-      {open && (
+      {open && createPortal(
         <div
-          className={`absolute right-0 z-[100] mt-2 w-72 rounded-xl border p-3 shadow-xl ${
+          ref={panelRef}
+          className={`z-[10000] overflow-y-auto rounded-xl border p-3 shadow-xl ${
             darkMode ? 'border-[#67445F] bg-[#26263B]' : 'border-gray-200 bg-white'
           }`}
+          style={{
+            position: 'fixed',
+            top: panelPosition?.top ?? 0,
+            left: panelPosition?.left ?? 0,
+            width: panelPosition?.width ?? 288,
+            maxHeight: panelPosition?.maxHeight ?? 'calc(100vh - 16px)',
+            visibility: panelPosition ? 'visible' : 'hidden',
+          }}
           role="dialog"
           aria-label={label}
         >
@@ -103,6 +155,23 @@ export default function MonthYearPicker({
               aria-hidden="true"
             />
           </label>
+          <button
+            type="button"
+            onClick={() => {
+              onChange('');
+              setOpen(false);
+            }}
+            className={`mb-2 w-full rounded-lg py-2 text-xs font-semibold ${
+              value
+                ? darkMode
+                  ? 'text-slate-300 hover:bg-white/10'
+                  : 'text-gray-600 hover:bg-gray-100'
+                : 'bg-[#8F65FF] text-white'
+            }`}
+            aria-pressed={!value}
+          >
+            All months
+          </button>
           <div className="grid grid-cols-3 gap-1.5">
             {MONTH_NAMES.map((name, index) => {
               const nextValue = monthValue(selectedYear, index + 1);
@@ -128,21 +197,8 @@ export default function MonthYearPicker({
               );
             })}
           </div>
-          {value && (
-            <button
-              type="button"
-              onClick={() => {
-                onChange('');
-                setOpen(false);
-              }}
-              className={`mt-2 w-full rounded-lg py-2 text-xs font-semibold ${
-                darkMode ? 'text-slate-300 hover:bg-white/10' : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              Clear month filter
-            </button>
-          )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

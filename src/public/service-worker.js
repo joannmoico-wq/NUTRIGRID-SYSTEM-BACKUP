@@ -178,6 +178,9 @@ const SYNC_STORES = {
   pregnantwoman: 'pregnantwoman',
   monthlynatal: 'monthlynatal',
 };
+const AUTH_DATABASE_NAME = 'nutrigrid-auth';
+const AUTH_DATABASE_VERSION = 1;
+const AUTH_STORE_NAME = 'sessions';
 
 function openSyncDatabase() {
   return new Promise((resolve, reject) => {
@@ -185,6 +188,104 @@ function openSyncDatabase() {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('Could not open offline storage.'));
   });
+}
+
+function openAuthDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(AUTH_DATABASE_NAME, AUTH_DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(AUTH_STORE_NAME)) {
+        request.result.createObjectStore(AUTH_STORE_NAME, { keyPath: 'key' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open saved sign-in storage.'));
+  });
+}
+
+async function readAuthSession(storageKey) {
+  const database = await openAuthDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = database.transaction(AUTH_STORE_NAME, 'readonly')
+        .objectStore(AUTH_STORE_NAME)
+        .get(storageKey);
+      request.onsuccess = () => {
+        try {
+          resolve(request.result?.value ? JSON.parse(request.result.value) : null);
+        } catch (error) {
+          reject(new Error(`Could not read the saved sign-in session: ${error.message}`));
+        }
+      };
+      request.onerror = () => reject(request.error || new Error('Could not read the saved sign-in session.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function writeAuthSession(storageKey, session) {
+  const database = await openAuthDatabase();
+  try {
+    await new Promise((resolve, reject) => {
+      const request = database.transaction(AUTH_STORE_NAME, 'readwrite')
+        .objectStore(AUTH_STORE_NAME)
+        .put({ key: storageKey, value: JSON.stringify(session) });
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error || new Error('Could not save the refreshed sign-in session.'));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function getValidAccessToken(item) {
+  if (!item.authStorageKey) throw new Error('The offline sync request has no sign-in session key.');
+  const session = await readAuthSession(item.authStorageKey);
+  if (!session?.user?.id || String(session.user.id) !== String(item.userId)) {
+    throw new Error('The signed-in account changed. Open NutriGrid and sign in as the account that saved this record.');
+  }
+
+  const expiresAt = Number(session.expires_at || 0) * 1000;
+  if (session.access_token && expiresAt > Date.now() + 60_000) {
+    return session.access_token;
+  }
+  if (!session.refresh_token) {
+    throw new Error('The sign-in session expired. Open NutriGrid and sign in again to sync this record.');
+  }
+
+  const refreshResponse = await fetch(
+    `${item.supabaseUrl.replace(/\/+$/, '')}/auth/v1/token?grant_type=refresh_token`,
+    {
+      method: 'POST',
+      headers: {
+        apikey: item.anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refresh_token: session.refresh_token }),
+    }
+  );
+  const refreshed = await refreshResponse.json().catch(() => null);
+  if (!refreshResponse.ok || !refreshed?.access_token || !refreshed?.refresh_token) {
+    throw new Error(
+      refreshed?.msg ||
+      refreshed?.message ||
+      'The sign-in session could not be refreshed. Open NutriGrid and sign in again.'
+    );
+  }
+  if (String(refreshed.user?.id || session.user.id) !== String(item.userId)) {
+    throw new Error('The refreshed session belongs to a different account; this record was not synced.');
+  }
+
+  const nextSession = {
+    ...session,
+    ...refreshed,
+    user: refreshed.user || session.user,
+    expires_at: Number(refreshed.expires_at) ||
+      Math.floor(Date.now() / 1000) + Number(refreshed.expires_in || 3600),
+  };
+  await writeAuthSession(item.authStorageKey, nextSession);
+  return nextSession.access_token;
 }
 
 async function readQueuedSyncRecords() {
@@ -246,13 +347,9 @@ async function uploadQueuedRecord(item) {
     !item.userId ||
     !item.payload ||
     !item.supabaseUrl ||
-    !item.anonKey ||
-    !item.accessToken
+    !item.anonKey
   ) {
     throw new Error('The offline record sync request is incomplete.');
-  }
-  if (item.expiresAt && item.expiresAt <= Date.now() + 30_000) {
-    throw new Error('The saved sign-in session expired; open NutriGrid to sign in and finish syncing.');
   }
 
   const localRecord = await readLocalSyncRecord(item);
@@ -271,9 +368,17 @@ async function uploadQueuedRecord(item) {
     created_by_user_id: `eq.${item.userId}`,
     select: 'data',
   });
+  const accessToken = item.authStorageKey
+    ? await getValidAccessToken(item)
+    : item.accessToken && (!item.expiresAt || item.expiresAt > Date.now() + 60_000)
+      ? item.accessToken
+      : null;
+  if (!accessToken) {
+    throw new Error('The saved sign-in session expired. Open NutriGrid to retry syncing.');
+  }
   const headers = {
     apikey: item.anonKey,
-    Authorization: `Bearer ${item.accessToken}`,
+    Authorization: `Bearer ${accessToken}`,
     'Content-Type': 'application/json',
     Prefer: 'return=representation',
   };

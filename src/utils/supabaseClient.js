@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { authSessionStorage, getSupabaseAuthStorageKey } from './authSessionStorage';
 
 export const supabaseUrl =
   import.meta.env.VITE_SUPABASE_URL ||
@@ -33,5 +34,12 @@ const unavailableAuth = {
 };
 
 export const supabase = supabaseUrl && supabaseAnonKey
-  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } })
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        storage: authSessionStorage,
+        storageKey: getSupabaseAuthStorageKey(supabaseUrl),
+      },
+    })
   : { auth: unavailableAuth };

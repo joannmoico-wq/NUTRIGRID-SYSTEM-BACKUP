@@ -347,6 +347,7 @@ const CARE_TAG_TONES = {
 
 const LONG_DATE = { month: 'long', day: '2-digit', year: 'numeric' };
 const SHORT_DATE = { month: 'short', day: 'numeric', year: 'numeric' };
+const BARANGAY_ADDRESS = 'Brgy. Alawihao, Daet, Camarines Norte';
 
 function toDate(value) {
   if (!value) return null;
@@ -376,6 +377,12 @@ function ageText(dob, reference) {
 }
 
 const join = (parts, sep = ' • ') => parts.filter(Boolean).join(sep);
+function formatBarangayAddress(purok) {
+  const value = String(purok ?? '').trim();
+  const purokLabel = value && (/^purok\b/i.test(value) ? value : `Purok ${value}`);
+  return join([purokLabel, BARANGAY_ADDRESS], ', ');
+}
+
 const yn = (v) => {
   const t = String(v ?? '').trim();
   if (/^y(es)?$/i.test(t)) return 'Yes';
@@ -400,12 +407,12 @@ function fullName(raw) {
   return [raw.first_name, raw.middle_name, raw.last_name].filter(Boolean).join(' ').trim();
 }
 
-function motherProfile(raw, ctx) {
+function motherProfile(raw) {
   return [
     ['Age & civil status', join([has(raw.age) ? `${raw.age} yrs` : '', raw.civil_status])],
     ['Birthday', fmtDate(raw.birthday, LONG_DATE)],
     ['Spouse', raw.spouse_name],
-    ['Contact & address', join([raw.contact_number, ctx.purok])],
+    ['Contact number', raw.contact_number],
     ['Family serial no.', raw.family_serial_number],
   ];
 }
@@ -506,11 +513,10 @@ const BUILDERS = {
         ['Age & sex', join([ageText(raw.dob, raw.dow), sex])],
         ['Date of birth', fmtDate(raw.dob, LONG_DATE)],
         ['Parent / guardian', raw.mother_name || raw.guardian_name],
-        ['Contact & address', join([raw.contact_number || raw.mother_contact || raw.mother_contact_number, ctx.purok])],
+        ['Contact number', raw.contact_number || raw.mother_contact || raw.mother_contact_number],
       ],
       rightTitle: 'Program & assessment details',
       right: [
-        ['Program category', 'Monthly Natality'],
         ['Last assessment date', fmtDate(raw.dow || raw.month || raw.updated_at || raw.created_at, SHORT_DATE)],
         ['Assigned health worker', ctx.worker],
       ],
@@ -536,9 +542,9 @@ const BUILDERS = {
     return {
       kind: 'Pregnant Woman', program: 'Pregnant Woman', name,
       statusCaption: 'Pregnancy status', status,
-      note: edd ? `Expected delivery: ${fmtDate(edd, SHORT_DATE)}` : '',
+      note: '',
       stats: mothersStats(raw),
-      leftTitle: 'Mother profile', left: motherProfile(raw, ctx),
+      leftTitle: 'Mother profile', left: motherProfile(raw),
       rightTitle: 'Pregnancy & program details',
       right: [
         ['Date of registration', fmtDate(raw.date_of_registration, LONG_DATE)],
@@ -562,9 +568,9 @@ const BUILDERS = {
       status: since
         ? { label: `Delivered ${since} ago`, tone: 'normal' }
         : { label: 'Delivery date not recorded', tone: 'none' },
-      note: raw.date_delivered ? `Date delivered: ${fmtDate(raw.date_delivered, SHORT_DATE)}` : '',
+      note: '',
       stats: mothersStats(raw),
-      leftTitle: 'Mother profile', left: motherProfile(raw, ctx),
+      leftTitle: 'Mother profile', left: motherProfile(raw),
       rightTitle: 'Program & assessment details',
       right: [
         ['Date of registration', fmtDate(raw.date_of_registration, LONG_DATE)],
@@ -602,9 +608,8 @@ const BUILDERS = {
       ],
       leftTitle: 'Beneficiary profile',
       left: [
-        ['Child', raw.child_name],
         ['Mother / guardian', raw.mother_name],
-        ['Contact & address', join([raw.contact_number, ctx.purok])],
+        ['Contact number', raw.contact_number],
       ],
       rightTitle: 'Feeding summary',
       right: [
@@ -621,6 +626,7 @@ const BUILDERS = {
 
   environmental(raw, ctx) {
     const visit = raw.visit_date || raw.created_at;
+    const visitedBy = raw.visited_by || ctx.worker;
     if (ctx.compact) {
       const row = toAdminEnvironmental([raw])[0];
       const foodFields = [
@@ -700,7 +706,6 @@ const BUILDERS = {
               {
                 label: 'Male / female population',
                 value: population,
-                detail: `Total population: ${row.totalPopulation}`,
                 tone: 'neutral',
               },
               {
@@ -709,13 +714,8 @@ const BUILDERS = {
                 tone: 'neutral',
               },
               {
-                label: 'Survey date',
-                value: fmtDate(visit, LONG_DATE) || 'Not recorded',
-                tone: 'neutral',
-              },
-              {
                 label: 'Visited by',
-                value: raw.visited_by || ctx.worker || 'Not recorded',
+                value: visitedBy || 'Not recorded',
                 tone: 'neutral',
               },
             ],
@@ -818,12 +818,8 @@ const BUILDERS = {
       ],
       leftTitle: 'Household profile',
       left: [
-        ['Total households', raw.total_hh],
-        ['Total families', raw.total_families],
         ['Male / female population', population],
-        ['Total population', raw.total_population],
         ['Households with occupation', raw.hh_with_occupation],
-        ['Purok', ctx.purok],
       ],
       rightTitle: 'Water, sanitation & household details',
       right: [
@@ -855,9 +851,10 @@ const BUILDERS = {
           ['uses_iodized_salt', 'Uses iodized salt'],
           ['has_malunggay_tree', 'Malunggay tree'],
         ])],
-        ['Visit date', fmtDate(visit, LONG_DATE)],
-        ['Visited by', raw.visited_by || ctx.worker],
-        ['Assigned health worker', ctx.worker],
+        ['Visited by', visitedBy],
+        ...(raw.visited_by && ctx.worker && raw.visited_by !== ctx.worker
+          ? [['Assigned health worker', ctx.worker]]
+          : []),
       ],
       remarks: String(raw.notes || raw.remarks || '').trim(),
       photoTitle: 'Environmental sanitation documentation', filePrefix: 'ENV',
@@ -867,13 +864,12 @@ const BUILDERS = {
   residents(raw, ctx) {
     const members = raw.total_members;
     const visit = raw.visit_date || raw.created_at;
-    const count = has(members) ? Number(members) : NaN;
     return {
       kind: 'Residents', program: 'Household visit',
       name: String(raw.household_head || 'Household').trim(),
       statusCaption: 'Household record',
       status: visit
-        ? { label: `Visited ${fmtDate(visit, SHORT_DATE)}`, tone: 'normal' }
+        ? { label: 'Household visit recorded', tone: 'normal' }
         : { label: 'No visit date recorded', tone: 'none' },
       note: '',
       stats: [
@@ -883,12 +879,10 @@ const BUILDERS = {
       leftTitle: 'Household profile',
       left: [
         ['Household head', raw.household_head],
-        ['Total members', Number.isFinite(count) ? `${count} ${count === 1 ? 'member' : 'members'}` : ''],
-        ['Contact & address', join([raw.contact_number, raw.address, ctx.purok])],
+        ...(raw.contact_number ? [['Contact number', raw.contact_number]] : []),
       ],
       rightTitle: 'Visit details',
       right: [
-        ['Visit date', fmtDate(visit, LONG_DATE)],
         ['Visited by', raw.visited_by || ctx.worker],
       ],
       remarks: String(raw.notes || '').trim(),
@@ -914,12 +908,25 @@ function buildProfile(raw, ctx) {
   if (!builder) return null;
   const worker = ctx.owner ? `BHW ${String(ctx.owner).replace(/^BHW\s+/i, '')}` : '';
   const cfg = builder(raw, { ...ctx, worker });
-  const year = (toDate(raw.created_at) || toDate(raw.dow) || new Date()).getFullYear();
-  const suffix = String(raw.id ?? '').replace(/\D/g, '').slice(-4).padStart(4, '0');
+  const address = formatBarangayAddress(ctx.purok);
   const initials = cfg.name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
   return {
-    ...cfg, worker, initials, suffix,
-    recLabel: `REC-${year}-${suffix}`, recFull: String(raw.id ?? ''),
+    ...cfg,
+    left: cfg.left
+      ? [...cfg.left.filter(([label]) => label !== 'Address'), ['Address', address]]
+      : cfg.left,
+    environmentalSections: cfg.environmentalSections?.map((section) =>
+      section.title === 'Household & demographics'
+        ? {
+          ...section,
+          cards: [
+            ...section.cards.filter((card) => card.label !== 'Address'),
+            { label: 'Address', value: address, tone: 'neutral' },
+          ],
+        }
+        : section
+    ),
+    worker, initials, recFull: String(raw.id ?? ''),
   };
 }
 
@@ -1046,9 +1053,6 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
           <div className="min-w-0 flex-1">
             <h2 id="record-details-title" className="break-words text-xl font-extrabold leading-tight text-slate-900 sm:text-2xl">{p.name}</h2>
             <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-              <span title={p.recFull ? `Record ID ${p.recFull}` : undefined} className="max-w-full rounded-full border border-pink-200 bg-pink-50 px-2 py-0.5 text-[11px] font-bold text-pink-700 sm:px-2.5 sm:text-[13px]">
-                {p.recLabel}
-              </span>
               {sync && (
                 <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold sm:px-2.5 sm:text-[13px] ${sync.cls}`}>
                   <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />

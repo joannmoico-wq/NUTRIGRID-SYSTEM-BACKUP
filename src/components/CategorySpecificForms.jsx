@@ -9,6 +9,11 @@ import {
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
 import { sanitizePersonName } from '../utils/personName';
 import { attachFormFieldProgression } from '../utils/formFieldProgression';
+import {
+  buildPersonAutofillUpdates,
+  getHouseholdHeadOptions,
+} from '../utils/personRecordAutofill';
+import { getEnvironmentalTotalPopulation } from '../utils/environmentalPopulation';
 
 /**
  * CATEGORY-SPECIFIC FORMS FOR NUTRIGRID
@@ -28,6 +33,179 @@ const FormNotes = ({ title, entries }) => (
 );
 
 const withoutDigits = (value) => value.replace(/\d/g, '');
+
+function buildPersonNameSuggestions(records = []) {
+  const suggestions = [];
+  const indexesByName = new Map();
+  const addSuggestion = (value, record, parts = null) => {
+    const name = sanitizePersonName(String(value || '')).trim().replace(/\s+/g, ' ');
+    const normalizedName = name.toLocaleLowerCase();
+    if (name.length < 2) return;
+    const existingIndex = indexesByName.get(normalizedName);
+    if (existingIndex !== undefined) {
+      const existing = suggestions[existingIndex];
+      const relatedRecords = existing.records || [existing.record];
+      const records = relatedRecords.includes(record)
+        ? relatedRecords
+        : [...relatedRecords, record];
+      if (parts && !existing.hasStructuredName) {
+        suggestions[existingIndex] = {
+          ...existing,
+          record,
+          records,
+          hasStructuredName: true,
+          firstName: parts.firstName || '',
+          middleName: parts.middleName || '',
+          lastName: parts.lastName || '',
+        };
+      } else if (records !== relatedRecords) {
+        suggestions[existingIndex] = { ...existing, records };
+      }
+      return;
+    }
+    indexesByName.set(normalizedName, suggestions.length);
+    suggestions.push({
+      name,
+      record,
+      records: [record],
+      hasStructuredName: Boolean(parts),
+      firstName: parts?.firstName || '',
+      middleName: parts?.middleName || '',
+      lastName: parts?.lastName || '',
+      detail: [
+        record.purok,
+        record.total_members ? `${record.total_members} members` : '',
+      ].filter(Boolean).join(' · '),
+    });
+  };
+
+  records.forEach((record) => {
+    const source = record?._raw || record?.data || record;
+    if (!source || typeof source !== 'object') return;
+    const autofillSource = source === record
+      ? source
+      : {
+        ...record,
+        ...source,
+        ...(!source.category && record.category ? { category: record.category } : {}),
+      };
+    const firstName = String(source.first_name || record.firstName || '').trim();
+    const middleName = String(source.middle_name || record.middleName || '').trim();
+    const lastName = String(source.last_name || record.lastName || '').trim();
+    const structuredName = [firstName, middleName, lastName].filter(Boolean).join(' ');
+    if (structuredName) {
+      addSuggestion(structuredName, autofillSource, { firstName, middleName, lastName });
+    }
+
+    [
+      source.household_head,
+      record.head,
+      source.household_name,
+      source.full_name,
+      source.person_name,
+      source.name,
+      source.mother_name || record.motherName,
+      source.child_name || record.childName,
+      source.name_of_child,
+      source.guardian_name || record.guardianName,
+      source.spouse_name || record.spouseName,
+    ].forEach((name) => addSuggestion(name, autofillSource));
+  });
+
+  return suggestions;
+}
+
+function splitPersonNameSuggestion(suggestion) {
+  if (suggestion.hasStructuredName) {
+    return {
+      first_name: suggestion.firstName,
+      middle_name: suggestion.middleName,
+      last_name: suggestion.lastName,
+    };
+  }
+
+  const parts = suggestion.name.split(/\s+/).filter(Boolean);
+  return {
+    first_name: parts[0] || '',
+    middle_name: parts.length > 2 ? parts.slice(1, -1).join(' ') : '',
+    last_name: parts.length > 1 ? parts[parts.length - 1] : '',
+  };
+}
+
+function NameAutocompleteInput({
+  value,
+  onChange,
+  onSelect,
+  suggestions = [],
+  className,
+  placeholder,
+  required = false,
+  autoComplete = 'off',
+  minQueryLength = 2,
+  disabled = false,
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const query = value.trim().toLocaleLowerCase();
+  const matches = query.length >= minQueryLength
+    ? suggestions
+      .filter((suggestion) => suggestion.name.toLocaleLowerCase().includes(query))
+      .sort((left, right) =>
+        Number(right.name.toLocaleLowerCase() === query) -
+        Number(left.name.toLocaleLowerCase() === query)
+      )
+      .slice(0, 5)
+    : [];
+  const showSuggestions = isOpen && matches.length > 0;
+
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        required={required}
+        autoComplete={autoComplete}
+        disabled={disabled}
+        aria-autocomplete="list"
+        aria-expanded={showSuggestions}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setIsOpen(true);
+        }}
+        onFocus={() => setIsOpen(true)}
+        onBlur={() => setIsOpen(false)}
+        className={className}
+        placeholder={placeholder}
+      />
+      {showSuggestions && (
+        <div
+          role="listbox"
+          aria-label="Saved names"
+          className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-xl"
+        >
+          {matches.map((suggestion) => (
+            <button
+              key={suggestion.name}
+              type="button"
+              role="option"
+              aria-label={`Use saved name ${suggestion.name}`}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                onSelect(suggestion);
+                setIsOpen(false);
+              }}
+              className="block w-full rounded-md px-3 py-2 text-left hover:bg-blue-50 focus:bg-blue-50"
+            >
+              <span className="block font-medium text-gray-900">{suggestion.name}</span>
+              {suggestion.detail ? (
+                <span className="block text-xs text-gray-500">{suggestion.detail}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const FormValidationStyles = () => {
   const markerRef = useRef(null);
@@ -341,9 +519,20 @@ const OptionalPhotoField = ({ value, onChange, color }) => {
 };
 
 // Environmental Sanitation Form
-export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok }) => {
+export const EnvironmentalSanitationForm = ({
+  onSubmit,
+  onCancel,
+  currentLocation,
+  userName,
+  initialData = null,
+  showPhotoCapture = true,
+  assignedPurok,
+  personNameRecords = [],
+  enablePersonNameAutofill = true,
+}) => {
   const [formData, setFormData] = useState({
     purok: '',
+    household_head: '',
     total_hh: '',
     total_families: '',
     male_count: '',
@@ -397,12 +586,57 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
     establishments_sari: false,
     visit_date: new Date().toISOString().split('T')[0],
     visited_by: userName,
-    notes: ''
+    notes: '',
+    photo_url: null,
   });
+  const totalPopulation = getEnvironmentalTotalPopulation(
+    formData.male_count,
+    formData.female_count
+  );
 
   const [photoPreview, setPhotoPreview] = useState(initialData?.photo_url || null);
   const [photoError, setPhotoError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const autofilledHouseholdHead = useRef('');
+  const householdHeadAutofillBaseline = useRef(null);
+  const householdHeadAutofillPhotoBaseline = useRef(null);
+  const householdHeadOptions = React.useMemo(
+    () => enablePersonNameAutofill
+      ? getHouseholdHeadOptions(personNameRecords, assignedPurok || formData.purok)
+      : [],
+    [enablePersonNameAutofill, personNameRecords, assignedPurok, formData.purok]
+  );
+
+  const resetHouseholdHeadAutofill = (householdHead, purok) => {
+    const baseline = householdHeadAutofillBaseline.current;
+    setFormData((previous) => ({
+      ...(baseline || previous),
+      household_head: householdHead,
+      ...(purok !== undefined ? { purok } : {}),
+    }));
+    if (baseline) {
+      setPhotoPreview(householdHeadAutofillPhotoBaseline.current || null);
+    }
+    autofilledHouseholdHead.current = '';
+    householdHeadAutofillBaseline.current = null;
+    householdHeadAutofillPhotoBaseline.current = null;
+  };
+
+  const handleHouseholdHeadChange = (value) => {
+    const householdHead = sanitizePersonName(value);
+    const normalizeName = (name) =>
+      String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+    if (
+      autofilledHouseholdHead.current &&
+      normalizeName(householdHead) !== normalizeName(autofilledHouseholdHead.current)
+    ) {
+      resetHouseholdHeadAutofill(householdHead);
+      return;
+    }
+
+    setFormData((previous) => ({ ...previous, household_head: householdHead }));
+  };
 
   React.useEffect(() => {
     if (initialData) {
@@ -413,30 +647,6 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
           ['electricity_owned', 'electricity_connected'],
           ['toilet_sanitary', 'toilet_not_sanitary', 'toilet_communal', 'toilet_none'],
           ['compost_pit', 'garbage_collect', 'garbage_others'],
-          [
-            'selling_iodized_sari',
-            'selling_iodized_grocery',
-            'selling_iodized_bakery',
-            'selling_iodized_carenderia',
-            'selling_iodized_restaurant',
-            'selling_iodized_hotel',
-          ],
-          [
-            'selling_fortified_grocery',
-            'selling_fortified_bakery',
-            'selling_fortified_restaurant',
-            'selling_fortified_sari',
-            'selling_fortified_carenderia',
-            'selling_fortified_hotel',
-          ],
-          [
-            'establishments_hotel',
-            'establishments_restaurant',
-            'establishments_carenderia',
-            'establishments_bakery',
-            'establishments_grocery',
-            'establishments_sari',
-          ],
         ].forEach((group) => {
           const selectedKey = group.find((key) => restoredData[key]);
           group.forEach((key) => {
@@ -479,6 +689,7 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
     
     const visitData = {
       ...formData,
+      total_population: totalPopulation,
       purok: assignedPurok || formData.purok,
       category: 'environmental',
       id: initialData?.id || Date.now(),
@@ -505,13 +716,59 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
     >
       <FormValidationStyles />
       <p className="text-xs text-gray-500">Fill in every text, number, date, and selection field before saving. Photos are optional.</p>
-      <div className="grid grid-cols-2 gap-4">
+      <div className={`grid gap-4 ${enablePersonNameAutofill ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <PurokField
           value={formData.purok}
-          onChange={(value) => setFormData((previous) => ({ ...previous, purok: value }))}
+          onChange={(value) => resetHouseholdHeadAutofill('', value)}
           assignedPurok={assignedPurok}
           className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"
         />
+        {enablePersonNameAutofill ? (
+          <label className="block text-sm font-semibold text-gray-700">
+            Household Head *
+            <NameAutocompleteInput
+              value={formData.household_head}
+              onChange={handleHouseholdHeadChange}
+              onSelect={(selected) => {
+                if (!autofilledHouseholdHead.current) {
+                  householdHeadAutofillBaseline.current = { ...formData };
+                  householdHeadAutofillPhotoBaseline.current = photoPreview;
+                }
+                autofilledHouseholdHead.current = selected.name;
+                const updates = buildPersonAutofillUpdates({
+                  records: selected.records || [selected.record].filter(Boolean),
+                  selectedName: selected.name,
+                  selectedField: 'household_head',
+                  category: 'environmental',
+                  currentFormData: formData,
+                  assignedPurok,
+                });
+                const photo = selected.record?.photo_url || updates.photo_url || null;
+                setFormData((previous) => ({
+                  ...previous,
+                  ...updates,
+                  household_head: selected.name,
+                }));
+                setPhotoPreview(photo);
+              }}
+              suggestions={householdHeadOptions}
+              required
+              autoComplete="name"
+              minQueryLength={1}
+              disabled={!(assignedPurok || formData.purok)}
+              className="mt-2 w-full rounded-lg border-2 border-blue-300 px-4 py-2 focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+              placeholder={
+                assignedPurok || formData.purok
+                  ? householdHeadOptions.length
+                    ? 'Type household head name'
+                    : 'No saved heads; enter name'
+                  : 'Select Purok first'
+              }
+            />
+          </label>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Total HH *</label>
           <input
@@ -524,19 +781,18 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
             placeholder="e.g., 25"
           />
         </div>
-      </div>
-
-      <div>
-        <label className="block text-sm font-semibold text-gray-700 mb-2">Total Families *</label>
-        <input
-          type="number"
-          required
-          min="0"
-          value={formData.total_families}
-          onChange={(e) => setFormData({...formData, total_families: e.target.value})}
-          className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-          placeholder="e.g., 20"
-        />
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">Total Families *</label>
+          <input
+            type="number"
+            required
+            min="0"
+            value={formData.total_families}
+            onChange={(e) => setFormData({...formData, total_families: e.target.value})}
+            className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+            placeholder="e.g., 20"
+          />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -551,9 +807,17 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
             <input
               type="number"
               min="0"
-              value={formData[key]}
-              onChange={(e) => setFormData({ ...formData, [key]: e.target.value })}
-              className="mt-2 w-full rounded-lg border-2 border-blue-300 px-4 py-2 focus:ring-2 focus:ring-blue-500"
+              value={key === 'total_population' ? totalPopulation : formData[key]}
+              readOnly={key === 'total_population'}
+              onChange={key === 'total_population'
+                ? undefined
+                : (e) => setFormData((previous) => ({
+                  ...previous,
+                  [key]: e.target.value,
+                }))}
+              className={`mt-2 w-full rounded-lg border-2 border-blue-300 px-4 py-2 focus:ring-2 focus:ring-blue-500 ${
+                key === 'total_population' ? 'cursor-not-allowed bg-gray-100' : ''
+              }`}
               placeholder="e.g., 0"
             />
           </label>
@@ -669,6 +933,53 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
         </div>
       </div>
 
+      <div className="grid gap-4 sm:grid-cols-2">
+        <section className="rounded-lg border-2 border-slate-200 bg-slate-50 p-4">
+          <h3 className="mb-3 font-semibold text-slate-900">Household Smoking</h3>
+          <div className="space-y-2">
+            {[
+              ['household_smoker', 'HH W/ SMOKER'],
+              ['household_nonsmoker', 'HH W/ NON-SMOKER'],
+            ].map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={formData[key]}
+                  onChange={(event) => setFormData((previous) => ({
+                    ...previous,
+                    [key]: event.target.checked,
+                  }))}
+                  className="h-5 w-5 rounded text-slate-600"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </section>
+        <section className="rounded-lg border-2 border-indigo-200 bg-indigo-50 p-4">
+          <h3 className="mb-3 font-semibold text-indigo-900">CH. NL / FATHER</h3>
+          <div className="space-y-2">
+            {[
+              ['child_re', 'CH. NL'],
+              ['father_re', 'FATHER'],
+            ].map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={formData[key]}
+                  onChange={(event) => setFormData((previous) => ({
+                    ...previous,
+                    [key]: event.target.checked,
+                  }))}
+                  className="h-5 w-5 rounded text-indigo-600"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </section>
+      </div>
+
       {/* Garbage Disposal Section */}
       <div data-required-checkbox-group="garbage-disposal" className="bg-blue-50 p-4 rounded-lg border-2 border-blue-200">
         <h3 className="font-semibold text-blue-900 mb-3">🗑️ Garbage Disposal</h3>
@@ -725,25 +1036,8 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
       <div data-required-checkbox-group="iodized-salt-selling" className="bg-yellow-50 p-4 rounded-lg border-2 border-yellow-200">
         <h3 className="font-semibold text-yellow-900 mb-3">🧂 Selling Iodized Salt</h3>
         <div className="space-y-2">
-          <label className="flex items-center gap-3 cursor-pointer">
-            <input
-              type="radio"
-              name="iodized-salt-selling"
-              data-required-checkbox-group="iodized-salt-selling"
-              checked={formData.selling_iodized_sari}
-              onChange={() => setFormData(setExclusiveChoice(formData, [
-                'selling_iodized_sari',
-                'selling_iodized_grocery',
-                'selling_iodized_bakery',
-                'selling_iodized_carenderia',
-                'selling_iodized_restaurant',
-                'selling_iodized_hotel',
-              ], 'selling_iodized_sari'))}
-              className="w-5 h-5 text-yellow-600 rounded"
-            />
-            <span className="text-gray-700">Sari-Sari Store</span>
-          </label>
           {[
+            ['selling_iodized_sari', 'Sari-Sari Store'],
             ['selling_iodized_grocery', 'Grocery Stores'],
             ['selling_iodized_bakery', 'Bakery'],
             ['selling_iodized_carenderia', 'Carenderia'],
@@ -751,14 +1045,16 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
             ['selling_iodized_hotel', 'Hotel'],
           ].map(([key, label]) => (
             <label key={key} className="flex items-center gap-3 cursor-pointer">
-              <input type="radio" name="iodized-salt-selling" data-required-checkbox-group="iodized-salt-selling" checked={formData[key]} onChange={() => setFormData(setExclusiveChoice(formData, [
-                'selling_iodized_sari',
-                'selling_iodized_grocery',
-                'selling_iodized_bakery',
-                'selling_iodized_carenderia',
-                'selling_iodized_restaurant',
-                'selling_iodized_hotel',
-              ], key))} className="w-5 h-5 text-yellow-600 rounded" />
+              <input
+                type="checkbox"
+                data-required-checkbox-group="iodized-salt-selling"
+                checked={formData[key]}
+                onChange={(event) => setFormData((previous) => ({
+                  ...previous,
+                  [key]: event.target.checked,
+                }))}
+                className="w-5 h-5 rounded text-yellow-600"
+              />
               <span className="text-gray-700">{label}</span>
             </label>
           ))}
@@ -769,25 +1065,8 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
       <div data-required-checkbox-group="fortified-foods-selling" className="bg-orange-50 p-4 rounded-lg border-2 border-orange-200">
         <h3 className="font-semibold text-orange-900 mb-3">🍞 Selling Fortified Foods</h3>
         <div className="space-y-2">
-          <label className="flex items-center gap-3 cursor-pointer">
-            <input
-              type="radio"
-              name="fortified-foods-selling"
-              data-required-checkbox-group="fortified-foods-selling"
-              checked={formData.selling_fortified_grocery}
-              onChange={() => setFormData(setExclusiveChoice(formData, [
-                'selling_fortified_grocery',
-                'selling_fortified_bakery',
-                'selling_fortified_restaurant',
-                'selling_fortified_sari',
-                'selling_fortified_carenderia',
-                'selling_fortified_hotel',
-              ], 'selling_fortified_grocery'))}
-              className="w-5 h-5 text-orange-600 rounded"
-            />
-            <span className="text-gray-700">Grocery Stores</span>
-          </label>
           {[
+            ['selling_fortified_grocery', 'Grocery Stores'],
             ['selling_fortified_bakery', 'Bakery'],
             ['selling_fortified_restaurant', 'Restaurant'],
             ['selling_fortified_sari', 'Sari-Sari Store'],
@@ -795,14 +1074,16 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
             ['selling_fortified_hotel', 'Hotel'],
           ].map(([key, label]) => (
             <label key={key} className="flex items-center gap-3 cursor-pointer">
-              <input type="radio" name="fortified-foods-selling" data-required-checkbox-group="fortified-foods-selling" checked={formData[key]} onChange={() => setFormData(setExclusiveChoice(formData, [
-                'selling_fortified_grocery',
-                'selling_fortified_bakery',
-                'selling_fortified_restaurant',
-                'selling_fortified_sari',
-                'selling_fortified_carenderia',
-                'selling_fortified_hotel',
-              ], key))} className="w-5 h-5 text-orange-600 rounded" />
+              <input
+                type="checkbox"
+                data-required-checkbox-group="fortified-foods-selling"
+                checked={formData[key]}
+                onChange={(event) => setFormData((previous) => ({
+                  ...previous,
+                  [key]: event.target.checked,
+                }))}
+                className="w-5 h-5 rounded text-orange-600"
+              />
               <span className="text-gray-700">{label}</span>
             </label>
           ))}
@@ -823,19 +1104,14 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
           ].map(([key, label]) => (
             <label key={key} className="flex items-center gap-3 cursor-pointer">
               <input
-                type="radio"
-                name="iodized-salt-establishments"
+                type="checkbox"
                 data-required-checkbox-group="iodized-salt-establishments"
                 checked={formData[key]}
-                onChange={() => setFormData(setExclusiveChoice(formData, [
-                  'establishments_hotel',
-                  'establishments_restaurant',
-                  'establishments_carenderia',
-                  'establishments_bakery',
-                  'establishments_grocery',
-                  'establishments_sari',
-                ], key))}
-                className="w-5 h-5 text-pink-600 rounded"
+                onChange={(event) => setFormData((previous) => ({
+                  ...previous,
+                  [key]: event.target.checked,
+                }))}
+                className="w-5 h-5 rounded text-pink-600"
               />
               <span className="text-gray-700">{label}</span>
             </label>
@@ -926,7 +1202,17 @@ export const EnvironmentalSanitationForm = ({ onSubmit, onCancel, currentLocatio
 };
 
 // Simple Residents Form (columns: Purok, Head, Members, Status, Last Visit)
-export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, residentSuggestions = [] }) => {
+export const ResidentsForm = ({
+  onSubmit,
+  onCancel,
+  currentLocation,
+  userName,
+  initialData = null,
+  showPhotoCapture = true,
+  assignedPurok,
+  personNameRecords = [],
+  residentSuggestions = [],
+}) => {
   const buildDefaults = () => ({
     purok: '',
     household_head: '',
@@ -947,35 +1233,42 @@ export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, i
   const [photoPreview, setPhotoPreview] = useState(initialData?.photo_url || null);
   const [photoError, setPhotoError] = useState('');
   const [submitError, setSubmitError] = useState('');
-  const [showResidentSuggestions, setShowResidentSuggestions] = useState(false);
-  const residentMatches = formData.household_head.trim().length >= 2
-    ? residentSuggestions
-      .filter((record) =>
-        String(record.household_head || record.head || '').toLocaleLowerCase()
-          .includes(formData.household_head.trim().toLocaleLowerCase()) &&
-        (initialData?.id == null || String(record.id) !== String(initialData.id))
-      )
-      .sort((left, right) => {
-        const query = formData.household_head.trim().toLocaleLowerCase();
-        const leftName = String(left.household_head || left.head || '').toLocaleLowerCase();
-        const rightName = String(right.household_head || right.head || '').toLocaleLowerCase();
-        return Number(rightName === query) - Number(leftName === query);
-      })
-      .slice(0, 5)
-    : [];
+  const nameRecords = personNameRecords.length ? personNameRecords : residentSuggestions;
+  const residentNameSuggestions = React.useMemo(
+    () => buildPersonNameSuggestions(
+      nameRecords.filter((record) => initialData?.id == null || String(record.id) !== String(initialData.id))
+    ),
+    [nameRecords, initialData?.id]
+  );
 
-  const selectResidentSuggestion = (record) => {
+  const selectResidentSuggestion = (suggestion) => {
+    const isResidentRecord = (record) => record.category === 'residents' ||
+      (!record.category && (record.household_head || record.head) && record.total_members != null);
+    const record = suggestion.records?.find(isResidentRecord) || suggestion.record;
+    const selectedResidentRecord = isResidentRecord(record);
+    const updates = buildPersonAutofillUpdates({
+      records: suggestion.records || [suggestion.record].filter(Boolean),
+      selectedName: suggestion.name,
+      selectedField: 'household_head',
+      category: 'residents',
+      currentFormData: formData,
+      assignedPurok,
+    });
     setFormData((previous) => ({
       ...previous,
-      household_head: sanitizePersonName(record.household_head || record.head || ''),
-      purok: assignedPurok || record.purok || previous.purok,
-      total_members: record.total_members ?? previous.total_members,
-      visit_date: String(record.visit_date || record.lastVisit || previous.visit_date).slice(0, 10),
-      notes: record.notes || '',
-      photo_url: record.photo_url || record.residents_photo || null,
+      ...updates,
+      household_head: suggestion.name,
+      ...(selectedResidentRecord ? {
+        purok: assignedPurok || record.purok || previous.purok,
+        total_members: record.total_members ?? previous.total_members,
+        visit_date: String(record.visit_date || record.lastVisit || previous.visit_date).slice(0, 10),
+        notes: record.notes || '',
+        photo_url: updates.photo_url || record.photo_url || record.residents_photo || null,
+      } : {}),
     }));
-    setPhotoPreview(record.photo_url || record.residents_photo || null);
-    setShowResidentSuggestions(false);
+    setPhotoPreview(updates.photo_url || (selectedResidentRecord
+      ? record.photo_url || record.residents_photo || null
+      : null));
   };
 
   const handlePhotoCapture = () => {
@@ -1043,53 +1336,19 @@ export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, i
       />
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Head (Household Head) *</label>
-        <div className="relative">
-          <input
-            type="text"
-            required
-            autoComplete="name"
-            aria-autocomplete="list"
-            aria-expanded={showResidentSuggestions && residentMatches.length > 0}
-            value={formData.household_head}
-            onChange={(e) => {
-              setFormData({ ...formData, household_head: sanitizePersonName(e.target.value) });
-              setShowResidentSuggestions(true);
-            }}
-            onFocus={() => setShowResidentSuggestions(true)}
-            onBlur={() => setShowResidentSuggestions(false)}
-            className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg"
-            placeholder="Juan Dela Cruz"
-          />
-          {showResidentSuggestions && residentMatches.length > 0 && (
-            <div
-              role="listbox"
-              aria-label="Saved resident records"
-              className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white p-1 shadow-xl"
-            >
-              {residentMatches.map((record) => {
-                const name = record.household_head || record.head;
-                return (
-                  <button
-                    key={record.id}
-                    type="button"
-                    role="option"
-                    aria-label={`Use saved record for ${name}`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => selectResidentSuggestion(record)}
-                    className="block w-full rounded-md px-3 py-2 text-left hover:bg-blue-50 focus:bg-blue-50"
-                  >
-                    <span className="block font-medium text-gray-900">{name}</span>
-                    <span className="block text-xs text-gray-500">
-                      {[record.purok, record.total_members ? `${record.total_members} members` : '']
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <NameAutocompleteInput
+          value={formData.household_head}
+          onChange={(value) => setFormData((previous) => ({
+            ...previous,
+            household_head: sanitizePersonName(value),
+          }))}
+          onSelect={selectResidentSuggestion}
+          suggestions={residentNameSuggestions}
+          required
+          autoComplete="name"
+          className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg"
+          placeholder="Juan Dela Cruz"
+        />
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div>
@@ -1164,8 +1423,12 @@ export const ResidentsForm = ({ onSubmit, onCancel, currentLocation, userName, i
 };
 
 // Pregnant Woman registration form (BNS template)
-export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok }) => {
+export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-pink-300 rounded-lg text-sm';
+  const nameSuggestions = React.useMemo(
+    () => buildPersonNameSuggestions(personNameRecords),
+    [personNameRecords]
+  );
 
   const [formData, setFormData] = useState(() => ({
     purok: '',
@@ -1190,6 +1453,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     iron_folic_acid: '',
     iron_folic_acid_type: '',
     notes: '',
+    photo_url: null,
     visited_by: userName,
     ...initialData,
   }));
@@ -1213,6 +1477,21 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
       }
       return next;
     });
+  };
+
+  const selectPersonSuggestion = (suggestion, selectedField) => {
+    setFormData((previous) => ({
+      ...previous,
+      ...buildPersonAutofillUpdates({
+        records: suggestion.records || [suggestion.record].filter(Boolean),
+        selectedName: suggestion.name,
+        selectedField,
+        category: 'pregnantwoman',
+        currentFormData: previous,
+        assignedPurok,
+      }),
+      ...splitPersonNameSuggestion(suggestion),
+    }));
   };
 
   const handleSubmit = (e) => {
@@ -1280,15 +1559,38 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Last Name *</label>
-          <input type="text" required autoComplete="family-name" value={formData.last_name} onChange={(e) => updateField('last_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Santos" />
+          <NameAutocompleteInput
+            value={formData.last_name}
+            onChange={(value) => updateField('last_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'last_name')}
+            suggestions={nameSuggestions}
+            required
+            className={fieldClass}
+            placeholder="e.g., Santos"
+          />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">First Name *</label>
-          <input type="text" required autoComplete="given-name" value={formData.first_name} onChange={(e) => updateField('first_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria" />
+          <NameAutocompleteInput
+            value={formData.first_name}
+            onChange={(value) => updateField('first_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'first_name')}
+            suggestions={nameSuggestions}
+            required
+            className={fieldClass}
+            placeholder="e.g., Maria"
+          />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name</label>
-          <input type="text" value={formData.middle_name} onChange={(e) => updateField('middle_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Reyes" />
+          <NameAutocompleteInput
+            value={formData.middle_name}
+            onChange={(value) => updateField('middle_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'middle_name')}
+            suggestions={nameSuggestions}
+            className={fieldClass}
+            placeholder="e.g., Reyes"
+          />
         </div>
       </div>
 
@@ -1324,7 +1626,14 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Name of Spouse</label>
-        <input type="text" value={formData.spouse_name} onChange={(e) => updateField('spouse_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Juan Santos" />
+        <NameAutocompleteInput
+          value={formData.spouse_name}
+          onChange={(value) => updateField('spouse_name', withoutDigits(value))}
+          onSelect={(suggestion) => updateField('spouse_name', suggestion.name)}
+          suggestions={nameSuggestions}
+          className={fieldClass}
+          placeholder="e.g., Juan Santos"
+        />
       </div>
 
       <div>
@@ -1430,8 +1739,12 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 };
 
 // Lactating Woman registration form (BNS template)
-export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok }) => {
+export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-red-300 rounded-lg text-sm';
+  const nameSuggestions = React.useMemo(
+    () => buildPersonNameSuggestions(personNameRecords),
+    [personNameRecords]
+  );
 
   const [formData, setFormData] = useState(() => ({
     purok: '',
@@ -1454,6 +1767,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     iron_folic_acid: '',
     date_delivered: '',
     notes: '',
+    photo_url: null,
     visited_by: userName,
     ...initialData,
   }));
@@ -1473,6 +1787,21 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
       }
       return next;
     });
+  };
+
+  const selectPersonSuggestion = (suggestion, selectedField) => {
+    setFormData((previous) => ({
+      ...previous,
+      ...buildPersonAutofillUpdates({
+        records: suggestion.records || [suggestion.record].filter(Boolean),
+        selectedName: suggestion.name,
+        selectedField,
+        category: 'lactatingwoman',
+        currentFormData: previous,
+        assignedPurok,
+      }),
+      ...splitPersonNameSuggestion(suggestion),
+    }));
   };
 
   const handleSubmit = (e) => {
@@ -1540,15 +1869,38 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Last Name *</label>
-          <input type="text" required autoComplete="family-name" value={formData.last_name} onChange={(e) => updateField('last_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Santos" />
+          <NameAutocompleteInput
+            value={formData.last_name}
+            onChange={(value) => updateField('last_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'last_name')}
+            suggestions={nameSuggestions}
+            required
+            className={fieldClass}
+            placeholder="e.g., Santos"
+          />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">First Name *</label>
-          <input type="text" required autoComplete="given-name" value={formData.first_name} onChange={(e) => updateField('first_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria" />
+          <NameAutocompleteInput
+            value={formData.first_name}
+            onChange={(value) => updateField('first_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'first_name')}
+            suggestions={nameSuggestions}
+            required
+            className={fieldClass}
+            placeholder="e.g., Maria"
+          />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name</label>
-          <input type="text" value={formData.middle_name} onChange={(e) => updateField('middle_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Reyes" />
+          <NameAutocompleteInput
+            value={formData.middle_name}
+            onChange={(value) => updateField('middle_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'middle_name')}
+            suggestions={nameSuggestions}
+            className={fieldClass}
+            placeholder="e.g., Reyes"
+          />
         </div>
       </div>
 
@@ -1567,7 +1919,14 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Name of Spouse</label>
-        <input type="text" value={formData.spouse_name} onChange={(e) => updateField('spouse_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Juan Santos" />
+        <NameAutocompleteInput
+          value={formData.spouse_name}
+          onChange={(value) => updateField('spouse_name', withoutDigits(value))}
+          onSelect={(suggestion) => updateField('spouse_name', suggestion.name)}
+          suggestions={nameSuggestions}
+          className={fieldClass}
+          placeholder="e.g., Juan Santos"
+        />
       </div>
 
       <div>
@@ -1667,8 +2026,12 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 };
 
 // Monthly Natality with weight, length, and height (BNS template)
-export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok }) => {
+export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-amber-300 rounded-lg text-sm';
+  const nameSuggestions = React.useMemo(
+    () => buildPersonNameSuggestions(personNameRecords),
+    [personNameRecords]
+  );
 
   const [formData, setFormData] = useState(() => {
     const initial = {
@@ -1695,6 +2058,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       fully_immunized: false,
       newborn_babies: false,
       remarks: '',
+      photo_url: null,
       visited_by: userName,
       ...initialData,
     };
@@ -1722,6 +2086,28 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
         next.mother_age = calculateAgeInYears(value);
       }
       return next;
+    });
+  };
+
+  const selectPersonSuggestion = (suggestion, selectedField) => {
+    setFormData((previous) => {
+      const updates = buildPersonAutofillUpdates({
+        records: suggestion.records || [suggestion.record].filter(Boolean),
+        selectedName: suggestion.name,
+        selectedField,
+        category: 'monthlynatal',
+        currentFormData: previous,
+        assignedPurok,
+      });
+      const motherBirthday = updates.mother_birthday || previous.mother_birthday;
+      const dob = updates.dob || previous.dob;
+      const weighingDate = updates.dow || previous.dow;
+      return {
+        ...previous,
+        ...updates,
+        mother_age: calculateAgeInYears(motherBirthday) || updates.mother_age || previous.mother_age,
+        aim: getCompletedAgeInMonths(dob, weighingDate),
+      };
     });
   };
 
@@ -1804,7 +2190,15 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       <div className="space-y-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Name of Mother *</label>
-          <input type="text" required autoComplete="name" value={formData.mother_name} onChange={(e) => updateField('mother_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Maria Santos" />
+          <NameAutocompleteInput
+            value={formData.mother_name}
+            onChange={(value) => updateField('mother_name', withoutDigits(value))}
+            onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'mother_name')}
+            suggestions={nameSuggestions}
+            required
+            className={fieldClass}
+            placeholder="e.g., Maria Santos"
+          />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0">
@@ -1820,7 +2214,15 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Name of Child *</label>
-        <input type="text" required autoComplete="name" value={formData.child_name} onChange={(e) => updateField('child_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="e.g., Juan Santos" />
+        <NameAutocompleteInput
+          value={formData.child_name}
+          onChange={(value) => updateField('child_name', withoutDigits(value))}
+          onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'child_name')}
+          suggestions={nameSuggestions}
+          required
+          className={fieldClass}
+          placeholder="e.g., Juan Santos"
+        />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -1995,8 +2397,12 @@ function normalizeFeedingMethod(value) {
 }
 
 // Infant Feeding — Edad ng Sanggol sa Pagbisita (BNS template)
-export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok }) => {
+export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-violet-300 rounded-lg text-sm';
+  const nameSuggestions = React.useMemo(
+    () => buildPersonNameSuggestions(personNameRecords),
+    [personNameRecords]
+  );
 
   const [formData, setFormData] = useState(() => {
     const initial = {
@@ -2014,6 +2420,7 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
       feeding_7_month: '',
       feeding_8_month: '',
       notes: '',
+      photo_url: null,
       visited_by: userName,
       ...initialData,
     };
@@ -2067,6 +2474,23 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
     { key: 'feeding_8_month', label: '8 Buwan (8 Months)' },
   ];
 
+  const selectInfantFeedingSuggestion = (suggestion, selectedField) => {
+    setFormData((previous) => {
+      const updates = buildPersonAutofillUpdates({
+        records: suggestion.records || [suggestion.record].filter(Boolean),
+        selectedName: suggestion.name,
+        selectedField,
+        category: 'infantfeeding',
+        currentFormData: previous,
+        assignedPurok,
+      });
+      feedingFields.forEach(({ key }) => {
+        if (updates[key]) updates[key] = normalizeFeedingMethod(updates[key]);
+      });
+      return { ...previous, ...updates };
+    });
+  };
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -2101,12 +2525,28 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
       </div>
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Pangalan ng Nanay *</label>
-        <input type="text" required autoComplete="name" value={formData.mother_name} onChange={(e) => updateField('mother_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="Hal. Maria Santos" />
+        <NameAutocompleteInput
+          value={formData.mother_name}
+          onChange={(value) => updateField('mother_name', withoutDigits(value))}
+          onSelect={(suggestion) => selectInfantFeedingSuggestion(suggestion, 'mother_name')}
+          suggestions={nameSuggestions}
+          required
+          className={fieldClass}
+          placeholder="Hal. Maria Santos"
+        />
       </div>
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Pangalan ng Bata *</label>
-        <input type="text" required autoComplete="name" value={formData.child_name} onChange={(e) => updateField('child_name', withoutDigits(e.target.value))} className={fieldClass} placeholder="Hal. Juan Santos" />
+        <NameAutocompleteInput
+          value={formData.child_name}
+          onChange={(value) => updateField('child_name', withoutDigits(value))}
+          onSelect={(suggestion) => selectInfantFeedingSuggestion(suggestion, 'child_name')}
+          suggestions={nameSuggestions}
+          required
+          className={fieldClass}
+          placeholder="Hal. Juan Santos"
+        />
       </div>
 
       <div className="space-y-3 bg-violet-50 rounded-xl p-4 border border-violet-200">
