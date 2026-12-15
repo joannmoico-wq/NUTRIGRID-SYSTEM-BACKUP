@@ -203,6 +203,10 @@ function openAuthDatabase() {
   });
 }
 
+function getQueuedAnonKey(item) {
+  return item.anonKey || item.supabaseAnonKey;
+}
+
 async function readAuthSession(storageKey) {
   const database = await openAuthDatabase();
   try {
@@ -241,6 +245,8 @@ async function writeAuthSession(storageKey, session) {
 
 async function getValidAccessToken(item) {
   if (!item.authStorageKey) throw new Error('The offline sync request has no sign-in session key.');
+  const anonKey = getQueuedAnonKey(item);
+  if (!anonKey) throw new Error('The offline sync request has no Supabase API key.');
   const session = await readAuthSession(item.authStorageKey);
   if (!session?.user?.id || String(session.user.id) !== String(item.userId)) {
     throw new Error('The signed-in account changed. Open NutriGrid and sign in as the account that saved this record.');
@@ -259,7 +265,7 @@ async function getValidAccessToken(item) {
     {
       method: 'POST',
       headers: {
-        apikey: item.anonKey,
+        apikey: anonKey,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ refresh_token: session.refresh_token }),
@@ -342,12 +348,13 @@ async function readLocalSyncRecord(item) {
 }
 
 async function uploadQueuedRecord(item) {
+  const anonKey = getQueuedAnonKey(item);
   if (
     !SYNC_TABLES.has(item.table) ||
     !item.userId ||
     !item.payload ||
     !item.supabaseUrl ||
-    !item.anonKey
+    !anonKey
   ) {
     throw new Error('The offline record sync request is incomplete.');
   }
@@ -377,7 +384,7 @@ async function uploadQueuedRecord(item) {
     throw new Error('The saved sign-in session expired. Open NutriGrid to retry syncing.');
   }
   const headers = {
-    apikey: item.anonKey,
+    apikey: anonKey,
     Authorization: `Bearer ${accessToken}`,
     'Content-Type': 'application/json',
     Prefer: 'return=representation',

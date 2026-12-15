@@ -620,7 +620,7 @@ async function queueOfflineRecord(category, table, record, session) {
     userId: activeSession.user.id,
     payload: queuedPayload,
     supabaseUrl,
-    supabaseAnonKey,
+    anonKey: supabaseAnonKey,
     authStorageKey: getSupabaseAuthStorageKey(),
     queuedAt: new Date().toISOString(),
   });
