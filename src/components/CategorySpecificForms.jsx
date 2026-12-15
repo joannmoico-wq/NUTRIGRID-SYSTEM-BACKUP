@@ -152,6 +152,7 @@ function NameAutocompleteInput({
   className,
   placeholder,
   required = false,
+  optional = false,
   autoComplete = 'off',
   minQueryLength = 2,
   disabled = false,
@@ -174,6 +175,7 @@ function NameAutocompleteInput({
       <input
         type="text"
         required={required}
+        data-optional={optional ? 'true' : undefined}
         autoComplete={autoComplete}
         disabled={disabled}
         aria-autocomplete="list"
@@ -1613,12 +1615,13 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
           />
         </div>
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name</label>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name (optional)</label>
           <NameAutocompleteInput
             value={formData.middle_name}
             onChange={(value) => updateField('middle_name', withoutDigits(value))}
             onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'middle_name')}
             suggestions={nameSuggestions}
+            optional
             className={fieldClass}
             placeholder="e.g., Reyes"
           />
@@ -1930,12 +1933,13 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
           />
         </div>
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name</label>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">Middle Name (optional)</label>
           <NameAutocompleteInput
             value={formData.middle_name}
             onChange={(value) => updateField('middle_name', withoutDigits(value))}
             onSelect={(suggestion) => selectPersonSuggestion(suggestion, 'middle_name')}
             suggestions={nameSuggestions}
+            optional
             className={fieldClass}
             placeholder="e.g., Reyes"
           />

@@ -199,11 +199,13 @@ successful retry.
 
 On installed PWAs with Background Sync support, offline health records can sync
 while the app is closed and show a notification after Supabase accepts them.
+Record uploads from the app and service worker are serialized to prevent a
+foreground sync from racing with background sync.
 This requires notification permission and a saved refreshable sign-in session.
-If Background Sync is unavailable or the saved session is revoked, sync and
-notify the next time the PWA is opened online. The browser and operating system
-control when background sync runs and may delay or prevent it, so this behavior
-is best-effort rather than guaranteed.
+If Background Sync is unavailable or the saved session is revoked, the record
+must be synced when the PWA is next open and online, or after the user signs in
+again. The browser and operating system control when background sync runs and
+may delay or prevent it, so this behavior is best-effort rather than guaranteed.
 
 The PWA saves each signed-in user's current dashboard, records category, or
 profile view in session storage and restores it after a page refresh. Temporary

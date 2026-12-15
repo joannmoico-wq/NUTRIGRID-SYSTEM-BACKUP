@@ -410,9 +410,15 @@ async function uploadQueuedRecord(item) {
 }
 
 async function syncRecordsInBackground() {
-  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  if (clients.length) return;
+  const sync = () => syncQueuedRecordsInBackground();
+  if (self.navigator.locks?.request) {
+    await self.navigator.locks.request('nutrigrid-record-sync', sync);
+    return;
+  }
+  await sync();
+}
 
+async function syncQueuedRecordsInBackground() {
   const queuedRecords = await readQueuedSyncRecords();
   let synced = 0;
   const errors = [];

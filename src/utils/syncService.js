@@ -66,10 +66,17 @@ const RECORD_TABLES = {
 };
 
 const REMOTE_PAGE_SIZE = 1000;
+const RECORD_SYNC_LOCK_NAME = 'nutrigrid-record-sync';
 
 function localIdForRecord(category, record) {
   return String(record.id);
 }
+
+function withRecordSyncLock(sync) {
+  if (!navigator.locks?.request) return sync();
+  return navigator.locks.request(RECORD_SYNC_LOCK_NAME, sync);
+}
+
 const FIELD_MAPPING_VERSION_KEY = 'bns_supabase_field_mapping_version';
 const FIELD_MAPPING_VERSION = '5';
 const PENDING_SYNC_LOGS_KEY = 'nutrigrid_pending_sync_logs';
@@ -690,7 +697,11 @@ export async function writeSyncLog(userId, records, synced, failed) {
     : error.message;
 }
 
-export async function syncPendingRecords({ includeShared = false } = {}) {
+export function syncPendingRecords(options = {}) {
+  return withRecordSyncLock(() => syncPendingRecordsUnlocked(options));
+}
+
+async function syncPendingRecordsUnlocked({ includeShared = false } = {}) {
   if (!navigator.onLine) return { synced: 0, skipped: 'offline' };
 
   const { data: { session } } = await supabase.auth.getSession();
@@ -829,7 +840,11 @@ export async function syncPendingRecords({ includeShared = false } = {}) {
   return results;
 }
 
-export async function syncSingleRecord(category, record, { includeShared = false } = {}) {
+export function syncSingleRecord(category, record, options = {}) {
+  return withRecordSyncLock(() => syncSingleRecordUnlocked(category, record, options));
+}
+
+async function syncSingleRecordUnlocked(category, record, { includeShared = false } = {}) {
   const table = TABLE_BY_CATEGORY[category];
   if (!table) return null;
 
