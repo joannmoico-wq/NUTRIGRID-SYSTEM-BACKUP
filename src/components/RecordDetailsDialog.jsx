@@ -337,6 +337,8 @@ const NAT_TONES = {
 const CARE_CARD_TONES = {
   amber: { icon: 'border-amber-200 bg-amber-50', dot: 'bg-amber-500' },
   rose: { icon: 'border-rose-200 bg-rose-50', dot: 'bg-rose-500' },
+  green: { icon: 'border-emerald-200 bg-emerald-50', dot: 'bg-emerald-500' },
+  violet: { icon: 'border-violet-200 bg-violet-50', dot: 'bg-violet-500' },
 };
 
 const CARE_TAG_TONES = {
@@ -482,16 +484,19 @@ const BUILDERS = {
         label: 'Iron drops',
         value: String(raw.iron_status || raw.iron_given),
         tone: 'rose',
+        centerValue: true,
       },
-    ].filter(Boolean);
-    const careTags = [
-      isChecked(raw.fully_immunized) && {
+      {
         label: 'Fully immunized',
+        value: isChecked(raw.fully_immunized) ? 'Yes' : 'No',
         tone: 'green',
+        centerValue: true,
       },
-      isChecked(raw.newborn_babies) && {
+      {
         label: 'Newborn',
+        value: isChecked(raw.newborn_babies) ? 'Yes' : 'No',
         tone: 'violet',
+        centerValue: true,
       },
     ].filter(Boolean);
     const indices = [['W/A', raw.w_a], ['H/A', raw.h_a], ['W/L/H', raw.w_l_h]]
@@ -503,7 +508,7 @@ const BUILDERS = {
       kind: 'Monthly Natality', program: 'Monthly Natality', name,
       statusCaption: 'Current nutritional status', status: nutritionStatus(raw), note: indices,
       careItems,
-      careTags,
+      compactCareItems: true,
       stats: [
         ['Weight / height', weight > 0 ? `${weight} kg / ${raw.height_cm || raw.length_cm || '—'} cm` : '—'],
         ['BMI (kg/m²)', bmiForAge.bmi || '—', true],
@@ -513,7 +518,6 @@ const BUILDERS = {
         ['Age & sex', join([ageText(raw.dob, raw.dow), sex])],
         ['Date of birth', fmtDate(raw.dob, LONG_DATE)],
         ['Parent / guardian', raw.mother_name || raw.guardian_name],
-        ['Contact number', raw.contact_number || raw.mother_contact || raw.mother_contact_number],
       ],
       rightTitle: 'Program & assessment details',
       right: [
@@ -544,6 +548,7 @@ const BUILDERS = {
       statusCaption: 'Pregnancy status', status,
       note: '',
       stats: mothersStats(raw),
+      centerLastStat: true,
       leftTitle: 'Mother profile', left: motherProfile(raw),
       rightTitle: 'Pregnancy & program details',
       right: [
@@ -554,6 +559,8 @@ const BUILDERS = {
         ['Assigned health worker', ctx.worker],
       ],
       careItems: ironCareItems(raw),
+      centerCareItems: Boolean(ctx.compact),
+      hideCareSummary: true,
       remarks: String(raw.notes || '').trim(),
       photoTitle: 'Pregnancy registration documentation', filePrefix: 'PW',
     };
@@ -570,6 +577,7 @@ const BUILDERS = {
         : { label: 'Delivery date not recorded', tone: 'none' },
       note: '',
       stats: mothersStats(raw),
+      centerLastStat: true,
       leftTitle: 'Mother profile', left: motherProfile(raw),
       rightTitle: 'Program & assessment details',
       right: [
@@ -579,6 +587,8 @@ const BUILDERS = {
         ['Assigned health worker', ctx.worker],
       ],
       careItems: ironCareItems(raw),
+      centerCareItems: Boolean(ctx.compact),
+      hideCareSummary: true,
       remarks: String(raw.notes || '').trim(),
       photoTitle: 'Lactating woman documentation', filePrefix: 'LW',
     };
@@ -976,12 +986,12 @@ function EnvironmentalDataCard({ card }) {
   return (
     <article className={`min-w-0 rounded-2xl border p-3 ${tone}`}>
       <p className="text-[11px] font-medium leading-tight text-slate-500">{card.label}</p>
-      <div className="mt-1 flex flex-wrap items-start justify-between gap-1.5">
-        <p className="min-w-0 flex-1 break-words text-sm font-bold leading-snug text-slate-900">
+      <div className="mt-1 flex min-w-0 flex-col items-start gap-1">
+        <p className="w-full min-w-0 break-words text-sm font-bold leading-snug text-slate-900">
           {card.value ?? '—'}
         </p>
         {card.badge ? (
-          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}>
+          <span className={`max-w-full whitespace-normal break-words rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}>
             {card.badge}
           </span>
         ) : null}
@@ -1100,7 +1110,7 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
                 {p.environmentalSections.map((section) => (
                   <section key={section.title} aria-label={section.title}>
                     <h3 className={colHead}>{section.title}</h3>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {section.cards.map((card) => (
                         <EnvironmentalDataCard key={card.label} card={card} />
                       ))}
@@ -1110,11 +1120,11 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
               </div>
             ) : (
               <>
-                <section aria-label={p.leftTitle}>
+                <section className={compact ? 'col-span-2 sm:col-span-1' : ''} aria-label={p.leftTitle}>
                   <h3 className={colHead}>{p.leftTitle}</h3>
                   <dl>{p.left.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</dl>
                 </section>
-                <section aria-label={p.rightTitle}>
+                <section className={compact ? 'col-span-2 sm:col-span-1' : ''} aria-label={p.rightTitle}>
                   <h3 className={colHead}>{p.rightTitle}</h3>
                   <dl>{p.right.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</dl>
                 </section>
@@ -1132,22 +1142,37 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
                 </span>
                 <h3 className="text-sm font-extrabold uppercase tracking-[0.08em] text-rose-600">{p.careTitle || 'Supplementation & Care'}</h3>
               </div>
-              <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-500">
-                {p.careSummary || `${(p.careItems?.length || 0) + (p.careTags?.length || 0)} care items`}
-              </span>
+              {!p.hideCareSummary && (
+                <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-500">
+                  {p.careSummary || `${(p.careItems?.length || 0) + (p.careTags?.length || 0)} care items`}
+                </span>
+              )}
             </div>
             {p.careItems?.length > 0 && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className={`grid gap-2.5 ${
+                p.compactCareItems ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 sm:grid-cols-2'
+              }`}>
                 {p.careItems.map((item) => {
                   const tone = CARE_CARD_TONES[item.tone] || CARE_CARD_TONES.rose;
                   return (
-                    <div key={item.label} className="flex min-w-0 items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3">
+                    <div
+                      key={item.label}
+                      className={`flex min-w-0 rounded-2xl border border-slate-200 bg-white ${
+                        p.centerCareItems ? 'col-span-2 w-fit max-w-full justify-self-center' : ''
+                      } ${
+                        p.compactCareItems
+                          ? 'flex-col items-center gap-2 p-2.5 text-center'
+                          : 'items-start gap-3 p-3'
+                      }`}
+                    >
                       <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${tone.icon}`}>
                         <span className={`h-2.5 w-2.5 rounded-full ${tone.dot}`} aria-hidden="true" />
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400">{item.label}</p>
-                        <p className="mt-0.5 break-words text-sm font-bold leading-snug text-slate-900">{item.value}</p>
+                      <div className={`min-w-0 ${p.compactCareItems ? 'w-full' : ''}`}>
+                        <p className="text-[10px] font-bold uppercase leading-tight tracking-[0.06em] text-slate-400 sm:text-[11px]">{item.label}</p>
+                        <p className={`mt-0.5 break-words font-bold leading-snug text-slate-900 ${
+                          item.centerValue ? 'text-center' : ''
+                        } ${p.compactCareItems ? 'text-xs sm:text-sm' : 'text-sm'}`}>{item.value}</p>
                       </div>
                     </div>
                   );
@@ -1173,7 +1198,7 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
         {p.environmentalHealthCards?.length > 0 && (
           <section className="rounded-3xl border border-slate-100 bg-white p-4 sm:p-5" aria-label={p.environmentalHealthTitle}>
             <h3 className={colHead}>{p.environmentalHealthTitle}</h3>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {p.environmentalHealthCards.map((card) => (
                 <EnvironmentalDataCard key={card.label} card={card} />
               ))}
@@ -1184,7 +1209,7 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
         {p.chips ? (
           <section aria-label={p.chipsTitle}>
             <h3 className={colHead}>{p.chipsTitle}</h3>
-            <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+            <div className={`mt-3 grid gap-2 ${compact ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-3 sm:grid-cols-5'}`}>
               {p.chips.map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-pink-100 bg-[#FFF8FA] px-3 py-2.5 text-center">
                   <p className="text-[13px] font-medium text-slate-500">{label}</p>
@@ -1270,13 +1295,17 @@ function RecordCard({ profile: p, raw, photos, purok, stamp, cardRef, sync, onCl
         </section>
       </div>
 
-      <footer className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-t border-pink-100 bg-[#FFFAFC] px-5 py-3.5 sm:px-7">
+      <footer className={`grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-pink-100 bg-[#FFFAFC] py-3.5 ${
+        compact ? 'px-3 sm:px-7' : 'px-5 sm:px-7'
+      }`}>
         <span aria-hidden="true" />
         <NavCount nav={nav} />
         <button
           type="button"
           onClick={onClose}
-          className="justify-self-end rounded-xl bg-pink-600 px-6 py-2.5 text-base font-bold text-white shadow-sm transition hover:bg-pink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 focus-visible:ring-offset-2"
+          className={`justify-self-end rounded-xl bg-pink-600 py-2.5 font-bold text-white shadow-sm transition hover:bg-pink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 focus-visible:ring-offset-2 ${
+            compact ? 'whitespace-nowrap px-4 text-sm sm:px-6 sm:text-base' : 'px-6 text-base'
+          }`}
         >
           Done viewing
         </button>

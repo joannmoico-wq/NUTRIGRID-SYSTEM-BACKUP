@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
+import {
+  digitsOnly,
+  isDigitsOnlyContactNumber,
+  isValidContactNumber,
+} from '../utils/contactNumber';
 import { ADMIN_ACTION_GRADIENT, ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
 import {
   Plus,
@@ -20,13 +25,7 @@ import {
 } from 'lucide-react';
 
 const PUROK_LIST = PUROK_FORM_OPTIONS;
-const PHONE_ALLOWED_PATTERN = /^[0-9+()\s-]*$/;
 const BHW_DESIGNATION = 'Barangay Health Worker';
-
-function isValidPhoneNumber(value) {
-  const digits = String(value || '').replace(/\D/g, '');
-  return PHONE_ALLOWED_PATTERN.test(value) && digits.length >= 7 && digits.length <= 15;
-}
 
 function isValidPurok(value) {
   return PUROK_LIST.includes(value);
@@ -151,8 +150,8 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
     setError('');
     if (!fullName.trim()) return setError('Full name is required.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter a valid email address.');
-    if (!isValidPhoneNumber(contactNumber)) {
-      return setError('Enter a valid contact number with 7 to 15 digits. Letters are not allowed.');
+    if (!isValidContactNumber(contactNumber)) {
+      return setError('Enter a valid contact number with 7 to 15 digits only.');
     }
     if (password.length < 8) return setError('Temporary password must be at least 8 characters.');
 
@@ -253,15 +252,15 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
               <input
                 id="bhw-contact-number"
                 type="tel"
-                inputMode="tel"
+                inputMode="numeric"
                 autoComplete="tel"
-                maxLength={22}
+                maxLength={15}
                 className={fieldClass}
-                placeholder="e.g., +63 919 341 8821"
+                placeholder="e.g., 09193418821"
                 value={contactNumber}
                 onChange={(e) => {
-                  if (!PHONE_ALLOWED_PATTERN.test(e.target.value)) {
-                    setContactError('Letters and other characters are not allowed.');
+                  if (!isDigitsOnlyContactNumber(e.target.value)) {
+                    setContactError('Use digits only. Symbols and letters are not allowed.');
                     return;
                   }
                   setContactNumber(e.target.value);
@@ -272,7 +271,7 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
                 required
               />
               <p id={contactError ? 'bhw-contact-error' : 'bhw-contact-help'} className={`mt-1 text-xs ${contactError ? 'text-red-600' : 'text-gray-500'}`}>
-                {contactError || 'Use 7 to 15 digits; spaces, +, hyphens and parentheses are allowed.'}
+                {contactError || 'Use 7 to 15 digits only.'}
               </p>
             </div>
           </div>
@@ -365,7 +364,7 @@ function ViewBhwModal({
   const [resetMessage, setResetMessage] = useState('');
   const [resetError, setResetError] = useState('');
   const [fullName, setFullName] = useState(account.fullName);
-  const [contactNumber, setContactNumber] = useState(account.contactNumber);
+  const [contactNumber, setContactNumber] = useState(digitsOnly(account.contactNumber));
   const [contactError, setContactError] = useState('');
   const [assignedPurok, setAssignedPurok] = useState(
     isValidPurok(account.purok) ? account.purok : ''
@@ -382,7 +381,7 @@ function ViewBhwModal({
 
   useEffect(() => {
     setFullName(account.fullName);
-    setContactNumber(account.contactNumber);
+    setContactNumber(digitsOnly(account.contactNumber));
     setContactError('');
     setAssignedPurok(isValidPurok(account.purok) ? account.purok : '');
     setProfileMessage('');
@@ -398,8 +397,8 @@ function ViewBhwModal({
       setProfileError('Full name is required.');
       return;
     }
-    if (profile.contactNumber.trim() && !isValidPhoneNumber(profile.contactNumber)) {
-      setContactError('Enter a valid contact number with 7 to 15 digits. Letters are not allowed.');
+    if (profile.contactNumber.trim() && !isValidContactNumber(profile.contactNumber)) {
+      setContactError('Enter a valid contact number with 7 to 15 digits only.');
       setProfileError('Check the contact number before saving.');
       return;
     }
@@ -420,7 +419,7 @@ function ViewBhwModal({
       if (!data || typeof data !== 'object') throw new Error('Supabase did not return the updated account.');
       onAccountUpdated(data);
       setFullName(data.full_name || profile.fullName);
-      setContactNumber(data.contact_number || profile.contactNumber);
+      setContactNumber(digitsOnly(data.contact_number || profile.contactNumber));
       setAssignedPurok(data.assigned_purok || profile.assignedPurok);
       setProfileMessage('BHW account details updated.');
     } catch (error) {
@@ -650,14 +649,14 @@ function ViewBhwModal({
                       <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-gray-400">Contact number (optional)</span>
                       <input
                         type="tel"
-                        inputMode="tel"
+                        inputMode="numeric"
                         autoComplete="tel"
-                        maxLength={22}
+                        maxLength={15}
                         value={contactNumber}
-                        placeholder="e.g., +63 919 341 8821"
+                        placeholder="e.g., 09193418821"
                         onChange={(event) => {
-                          if (!PHONE_ALLOWED_PATTERN.test(event.target.value)) {
-                            setContactError('Letters and other characters are not allowed.');
+                          if (!isDigitsOnlyContactNumber(event.target.value)) {
+                            setContactError('Use digits only. Symbols and letters are not allowed.');
                             return;
                           }
                           setContactNumber(event.target.value);

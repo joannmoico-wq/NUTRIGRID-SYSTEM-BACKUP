@@ -11,7 +11,6 @@ const totalTd = `${td} bg-[#FFF5FA] text-center font-semibold dark:bg-pink-900/1
 
 const COUNT_KEYS = ['m1M', 'm1F', 'm2M', 'm2F', 'm3M', 'm3F', 'tM', 'tF'];
 const SINGLE_VALUE_ROW_SLUGS = new Set([
-  'exclusive-breastfeeding',
   'deliveries',
   'delivery-percentage',
 ]);

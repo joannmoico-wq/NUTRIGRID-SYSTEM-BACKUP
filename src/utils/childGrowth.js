@@ -39,6 +39,16 @@ export function calculateAgeInMonths(birthday, weighingDate) {
   return String(months);
 }
 
+export function calculateAgeInDays(birthday, weighingDate) {
+  const birth = parseLocalDate(birthday);
+  const weighing = parseLocalDate(weighingDate);
+  if (!birth || !weighing || weighing < birth) return '';
+
+  const birthUtc = Date.UTC(birth.getFullYear(), birth.getMonth(), birth.getDate());
+  const weighingUtc = Date.UTC(weighing.getFullYear(), weighing.getMonth(), weighing.getDate());
+  return String((weighingUtc - birthUtc) / DAY_IN_MS);
+}
+
 function interpolateLms(rows, value) {
   if (!Number.isFinite(value) || rows.length === 0) return null;
   const first = rows[0];

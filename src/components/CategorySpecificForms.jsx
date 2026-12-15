@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Camera, MapPin, X } from 'lucide-react';
 import {
+  calculateAgeInDays,
   calculateAgeInMonths as getCompletedAgeInMonths,
   calculateAgeInYears,
   calculateWhoBmiForAge,
@@ -9,6 +10,7 @@ import {
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
 import { sanitizePersonName } from '../utils/personName';
 import { attachFormFieldProgression } from '../utils/formFieldProgression';
+import { digitsOnly } from '../utils/contactNumber';
 import {
   buildPersonAutofillUpdates,
   getHouseholdHeadOptions,
@@ -33,6 +35,16 @@ const FormNotes = ({ title, entries }) => (
 );
 
 const withoutDigits = (value) => value.replace(/\d/g, '');
+
+function isNewbornByWeighingDate(dob, dow) {
+  const ageInDays = calculateAgeInDays(dob, dow);
+  return ageInDays !== '' && Number(ageInDays) <= 28;
+}
+
+function isFullyImmunizedAgeEligible(ageInMonths) {
+  const age = Number(ageInMonths);
+  return Number.isFinite(age) && age >= 9 && age <= 12;
+}
 
 function buildPersonNameSuggestions(records = []) {
   const suggestions = [];
@@ -689,6 +701,10 @@ export const EnvironmentalSanitationForm = ({
     
     const visitData = {
       ...formData,
+      household_smoker: Boolean(formData.household_smoker),
+      household_nonsmoker: Boolean(formData.household_nonsmoker),
+      child_re: Boolean(formData.child_re),
+      father_re: Boolean(formData.father_re),
       total_population: totalPopulation,
       purok: assignedPurok || formData.purok,
       category: 'environmental',
@@ -944,14 +960,15 @@ export const EnvironmentalSanitationForm = ({
               <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
                 <input
                   type="checkbox"
-                  checked={formData[key]}
+                  checked={Boolean(formData[key])}
                   onChange={(event) => setFormData((previous) => ({
                     ...previous,
                     [key]: event.target.checked,
                   }))}
-                  className="h-5 w-5 rounded text-slate-600"
+                  aria-label={label}
+                  className="h-5 w-5 shrink-0 rounded accent-slate-600"
                 />
-                {label}
+                <span>{label}</span>
               </label>
             ))}
           </div>
@@ -966,14 +983,15 @@ export const EnvironmentalSanitationForm = ({
               <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
                 <input
                   type="checkbox"
-                  checked={formData[key]}
+                  checked={Boolean(formData[key])}
                   onChange={(event) => setFormData((previous) => ({
                     ...previous,
                     [key]: event.target.checked,
                   }))}
-                  className="h-5 w-5 rounded text-indigo-600"
+                  aria-label={label}
+                  className="h-5 w-5 shrink-0 rounded accent-indigo-600"
                 />
-                {label}
+                <span>{label}</span>
               </label>
             ))}
           </div>
@@ -1438,7 +1456,6 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     first_name: '',
     middle_name: '',
     spouse_name: '',
-    contact_number: '',
     birthday: '',
     age: '',
     civil_status: '',
@@ -1450,18 +1467,26 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     height: '',
     bmi: '',
     muac: '',
-    iron_folic_acid: '',
     iron_folic_acid_type: '',
     notes: '',
     photo_url: null,
     visited_by: userName,
     ...initialData,
+    contact_number: digitsOnly(initialData?.contact_number),
+    iron_folic_acid: digitsOnly(initialData?.iron_folic_acid),
   }));
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   React.useEffect(() => {
-    if (initialData) setFormData((prev) => ({ ...prev, ...initialData }));
+    if (initialData) {
+      setFormData((prev) => ({
+        ...prev,
+        ...initialData,
+        contact_number: digitsOnly(initialData.contact_number),
+        iron_folic_acid: digitsOnly(initialData.iron_folic_acid),
+      }));
+    }
   }, [initialData]);
 
   const updateField = (key, value) => {
@@ -1480,18 +1505,22 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
   };
 
   const selectPersonSuggestion = (suggestion, selectedField) => {
-    setFormData((previous) => ({
-      ...previous,
-      ...buildPersonAutofillUpdates({
+    setFormData((previous) => {
+      const updates = buildPersonAutofillUpdates({
         records: suggestion.records || [suggestion.record].filter(Boolean),
         selectedName: suggestion.name,
         selectedField,
         category: 'pregnantwoman',
         currentFormData: previous,
         assignedPurok,
-      }),
-      ...splitPersonNameSuggestion(suggestion),
-    }));
+      });
+      return {
+        ...previous,
+        ...updates,
+        ...splitPersonNameSuggestion(suggestion),
+        contact_number: digitsOnly(updates.contact_number ?? previous.contact_number),
+      };
+    });
   };
 
   const handleSubmit = (e) => {
@@ -1500,6 +1529,8 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     setIsSubmitting(true);
     onSubmit({
       ...formData,
+      contact_number: digitsOnly(formData.contact_number),
+      iron_folic_acid: digitsOnly(formData.iron_folic_acid),
       purok: assignedPurok || formData.purok,
       age: calculateAgeInYears(formData.birthday),
       category: 'pregnantwoman',
@@ -1616,9 +1647,10 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
           <input
             type="text"
             value={formData.iron_folic_acid}
-            onChange={(e) => updateField('iron_folic_acid', e.target.value)}
+            onChange={(e) => updateField('iron_folic_acid', digitsOnly(e.target.value))}
             className={fieldClass}
             inputMode="numeric"
+            pattern="[0-9]*"
             placeholder="e.g., 180"
           />
         </div>
@@ -1638,7 +1670,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Contact Number *</label>
-        <input type="tel" required value={formData.contact_number} onChange={(e) => updateField('contact_number', e.target.value)} className={fieldClass} placeholder="e.g., 0917 123 4567" />
+        <input type="tel" inputMode="numeric" pattern="[0-9]*" required value={formData.contact_number} onChange={(e) => updateField('contact_number', digitsOnly(e.target.value))} className={fieldClass} placeholder="e.g., 09171234567" />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -1754,7 +1786,6 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     first_name: '',
     middle_name: '',
     spouse_name: '',
-    contact_number: '',
     birthday: '',
     age: '',
     civil_status: '',
@@ -1764,12 +1795,13 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     height: '',
     bmi: '',
     muac: '',
-    iron_folic_acid: '',
     date_delivered: '',
     notes: '',
     photo_url: null,
     visited_by: userName,
     ...initialData,
+    contact_number: digitsOnly(initialData?.contact_number),
+    iron_folic_acid: digitsOnly(initialData?.iron_folic_acid),
   }));
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1790,18 +1822,22 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
   };
 
   const selectPersonSuggestion = (suggestion, selectedField) => {
-    setFormData((previous) => ({
-      ...previous,
-      ...buildPersonAutofillUpdates({
+    setFormData((previous) => {
+      const updates = buildPersonAutofillUpdates({
         records: suggestion.records || [suggestion.record].filter(Boolean),
         selectedName: suggestion.name,
         selectedField,
         category: 'lactatingwoman',
         currentFormData: previous,
         assignedPurok,
-      }),
-      ...splitPersonNameSuggestion(suggestion),
-    }));
+      });
+      return {
+        ...previous,
+        ...updates,
+        ...splitPersonNameSuggestion(suggestion),
+        contact_number: digitsOnly(updates.contact_number ?? previous.contact_number),
+      };
+    });
   };
 
   const handleSubmit = (e) => {
@@ -1810,6 +1846,8 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     setIsSubmitting(true);
     onSubmit({
       ...formData,
+      contact_number: digitsOnly(formData.contact_number),
+      iron_folic_acid: digitsOnly(formData.iron_folic_acid),
       purok: assignedPurok || formData.purok,
       age: calculateAgeInYears(formData.birthday),
       category: 'lactatingwoman',
@@ -1911,8 +1949,10 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
         <input
           type="text"
           value={formData.iron_folic_acid}
-          onChange={(e) => updateField('iron_folic_acid', e.target.value)}
+          onChange={(e) => updateField('iron_folic_acid', digitsOnly(e.target.value))}
           className={fieldClass}
+          inputMode="numeric"
+          pattern="[0-9]*"
           placeholder="e.g., 90"
         />
       </div>
@@ -1931,7 +1971,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Contact Number *</label>
-        <input type="tel" required value={formData.contact_number} onChange={(e) => updateField('contact_number', e.target.value)} className={fieldClass} placeholder="e.g., 0917 123 4567" />
+        <input type="tel" inputMode="numeric" pattern="[0-9]*" required value={formData.contact_number} onChange={(e) => updateField('contact_number', digitsOnly(e.target.value))} className={fieldClass} placeholder="e.g., 09171234567" />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -2062,10 +2102,14 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       visited_by: userName,
       ...initialData,
     };
+    const initialAim = getCompletedAgeInMonths(initial.dob, initial.dow);
     return {
       ...initial,
-      aim: getCompletedAgeInMonths(initial.dob, initial.dow),
+      aim: initialAim,
+      fully_immunized: isFullyImmunizedAgeEligible(initialAim) && Boolean(initial.fully_immunized),
+      newborn_babies: isNewbornByWeighingDate(initial.dob, initial.dow),
       mother_age: calculateAgeInYears(initial.mother_birthday) || initial.mother_age,
+      vitamin_a_count: digitsOnly(initial.vitamin_a_count),
       remarks: initialData?.remarks || initialData?.notes || '',
       notes: undefined,
     };
@@ -2077,10 +2121,16 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
     setFormData((prev) => {
       const next = { ...prev, [key]: value };
       if (key === 'dob' || key === 'dow') {
-        next.aim = getCompletedAgeInMonths(
-          key === 'dob' ? value : prev.dob,
-          key === 'dow' ? value : prev.dow
-        );
+        const dob = key === 'dob' ? value : prev.dob;
+        const dow = key === 'dow' ? value : prev.dow;
+        next.aim = getCompletedAgeInMonths(dob, dow);
+        next.newborn_babies = isNewbornByWeighingDate(dob, dow);
+        if (!isFullyImmunizedAgeEligible(next.aim) || !isFullyImmunizedAgeEligible(prev.aim)) {
+          next.fully_immunized = false;
+        }
+      }
+      if (key === 'fully_immunized') {
+        next.fully_immunized = isFullyImmunizedAgeEligible(prev.aim) && Boolean(value);
       }
       if (key === 'mother_birthday') {
         next.mother_age = calculateAgeInYears(value);
@@ -2102,11 +2152,23 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       const motherBirthday = updates.mother_birthday || previous.mother_birthday;
       const dob = updates.dob || previous.dob;
       const weighingDate = updates.dow || previous.dow;
+      const aim = getCompletedAgeInMonths(dob, weighingDate);
+      const childChanged = (
+        (updates.child_name && updates.child_name !== previous.child_name)
+        || (selectedField === 'child_name' && suggestion.name !== previous.child_name)
+        || dob !== previous.dob
+        || weighingDate !== previous.dow
+      );
       return {
         ...previous,
         ...updates,
         mother_age: calculateAgeInYears(motherBirthday) || updates.mother_age || previous.mother_age,
-        aim: getCompletedAgeInMonths(dob, weighingDate),
+        aim,
+        fully_immunized: !childChanged
+          && isFullyImmunizedAgeEligible(aim)
+          && isFullyImmunizedAgeEligible(previous.aim)
+          && Boolean(previous.fully_immunized),
+        newborn_babies: isNewbornByWeighingDate(dob, weighingDate),
       };
     });
   };
@@ -2128,6 +2190,8 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
     heightCm: formData.height_cm,
   });
   const useHeight = Number(formData.aim) >= 24;
+  const fullyImmunizedEligible = isFullyImmunizedAgeEligible(formData.aim);
+  const isLowBirthWeight = Number(formData.birth_weight) > 0 && Number(formData.birth_weight) < 2.5;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -2136,7 +2200,10 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
     onSubmit({
       ...formData,
       purok: assignedPurok || formData.purok,
+      vitamin_a_count: digitsOnly(formData.vitamin_a_count),
       aim: getCompletedAgeInMonths(formData.dob, formData.dow),
+      fully_immunized: fullyImmunizedEligible && Boolean(formData.fully_immunized),
+      newborn_babies: isNewbornByWeighingDate(formData.dob, formData.dow),
       mother_age: calculateAgeInYears(formData.mother_birthday) || formData.mother_age,
       ...growthStatuses,
       category: 'monthlynatal',
@@ -2304,37 +2371,91 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       </p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
+        <div className={`monthly-natality-iron-card rounded-lg border p-3 transition-colors ${
+          isLowBirthWeight ? 'border-amber-400 bg-amber-50 ring-1 ring-amber-200' : 'border-transparent'
+        }`}>
           <label className="block text-sm font-semibold text-gray-700 mb-2">
             No. of Infants Given Iron Drops for LBW/Preterm Babies
           </label>
           <input
             type="number"
             min="0"
+            max="1"
             step="1"
             value={formData.iron_status}
-            onChange={(e) => updateField('iron_status', e.target.value)}
+            onChange={(e) => {
+              const { value } = e.target;
+              if (value === '' || value === '0' || value === '1') {
+                updateField('iron_status', value);
+              }
+            }}
             className={fieldClass}
             placeholder="e.g., 1"
           />
+          <p
+            className={`mt-2 text-xs font-semibold ${
+              isLowBirthWeight ? 'text-amber-900' : 'text-gray-500'
+            }`}
+            role={isLowBirthWeight ? 'status' : undefined}
+          >
+            {isLowBirthWeight
+              ? 'Low birth weight detected (< 2.5 kg). Verify whether iron drops were given: enter 1 if yes or 0 if no.'
+              : 'For LBW/preterm babies, verify whether iron drops were given: enter 1 if yes or 0 if no.'}
+          </p>
           <label className="mt-4 flex items-start gap-3 px-1 py-1 text-sm font-semibold leading-tight text-gray-700">
             <input
               type="checkbox"
               checked={Boolean(formData.newborn_babies)}
-              onChange={(e) => updateField('newborn_babies', e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
+              disabled
+              aria-describedby="newborn-age-rule"
+              className="peer sr-only"
             />
-            <span>Newborn Babies</span>
+            <span
+              aria-hidden="true"
+              className={`grid h-5 w-5 shrink-0 place-items-center rounded border text-xs font-extrabold ${
+                formData.newborn_babies
+                  ? 'border-amber-600 bg-amber-500 text-white'
+                  : 'border-gray-400 bg-white text-gray-500'
+              }`}
+            >
+              {formData.newborn_babies ? '✓' : '✕'}
+            </span>
+            <span>
+              Newborn Babies
+              <span id="newborn-age-rule" className="pwa-normal-case mt-1 block text-xs font-normal text-gray-500">
+                Automatically based on age at weighing (0–28 days).
+              </span>
+            </span>
           </label>
-          <label className="mt-3 flex items-start gap-3 px-1 py-1 text-sm font-semibold leading-tight text-gray-700">
-            <input
-              type="checkbox"
-              checked={Boolean(formData.fully_immunized)}
-              onChange={(e) => updateField('fully_immunized', e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
-            />
-            <span>Fully Immunized Children (9–12 months)</span>
-          </label>
+          <div className={`mt-3 transition-colors ${
+            fullyImmunizedEligible ? 'bg-amber-50/70' : ''
+          }`}>
+            <label className="flex items-start gap-3 px-1 py-1 text-sm font-semibold leading-tight text-gray-700">
+              <input
+                type="checkbox"
+                checked={fullyImmunizedEligible && Boolean(formData.fully_immunized)}
+                disabled={!fullyImmunizedEligible}
+                onChange={(e) => updateField('fully_immunized', e.target.checked)}
+                aria-describedby="fully-immunized-note"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
+              />
+              <span>
+                Fully Immunized Children (9–12 months)
+                <span
+                  id="fully-immunized-note"
+                  className={`pwa-normal-case mt-2 block text-xs font-normal ${
+                    fullyImmunizedEligible ? 'text-amber-900' : 'text-gray-500'
+                  }`}
+                >
+                  {fullyImmunizedEligible
+                    ? formData.fully_immunized
+                      ? 'Verified: Complete immunization recorded.'
+                      : "9–12 mos: Check (✓) only if all vaccines are complete on the child's card; leave (✕) if incomplete."
+                    : 'Eligible only at 9–12 months'}
+                </span>
+              </span>
+            </label>
+          </div>
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Given Vitamin A</label>
@@ -2347,8 +2468,10 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
           <input
             type="text"
             value={formData.vitamin_a_count}
-            onChange={(e) => updateField('vitamin_a_count', e.target.value)}
+            onChange={(e) => updateField('vitamin_a_count', digitsOnly(e.target.value))}
             className={`${fieldClass} mt-2`}
+            inputMode="numeric"
+            pattern="[0-9]*"
             placeholder="e.g., 1"
           />
         </div>

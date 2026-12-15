@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateWhoBmiForAge } from './childGrowth.js';
+import { calculateAgeInDays, calculateWhoBmiForAge } from './childGrowth.js';
+
+test('calculates age in days and rejects invalid or reversed dates', () => {
+  assert.equal(calculateAgeInDays('2025-01-01', '2025-01-01'), '0');
+  assert.equal(calculateAgeInDays('2025-01-01', '2025-01-29'), '28');
+  assert.equal(calculateAgeInDays('2025-01-01', '2025-01-30'), '29');
+  assert.equal(calculateAgeInDays('2025-02-30', '2025-03-01'), '');
+  assert.equal(calculateAgeInDays('2025-01-02', '2025-01-01'), '');
+});
 
 test('calculates BMI and classification against WHO BMI-for-age standards', () => {
   const result = calculateWhoBmiForAge({

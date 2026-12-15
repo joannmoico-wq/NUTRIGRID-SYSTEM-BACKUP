@@ -52,6 +52,7 @@ import {
   sortRecordsNewestFirst,
   toAdminEnvironmental,
 } from '../utils/bnsStorage';
+import { digitsOnly } from '../utils/contactNumber';
 import {
   signInWithSupabase,
   restoreSupabaseSession,
@@ -1330,8 +1331,8 @@ const RecordsList = ({
       record.iron_status || record.iron_given || '—',
       record.vitamin_a || '—',
       record.vitamin_a_count || '—',
-      record.fully_immunized ? '✓' : '',
-      record.newborn_babies ? '✓' : '',
+      record.fully_immunized ? 'Yes' : 'No',
+      record.newborn_babies ? 'Yes' : 'No',
       record.remarks || record.notes || '—',
     ]);
 
@@ -1401,8 +1402,8 @@ const RecordsList = ({
                       <span className="truncate">{record.iron_status || record.iron_given || '—'}</span>
                       <span className="truncate">{record.vitamin_a || '—'}</span>
                       <span>{record.vitamin_a_count || '—'}</span>
-                      <span>{record.fully_immunized ? '✓' : ''}</span>
-                      <span>{record.newborn_babies ? '✓' : ''}</span>
+                      <span>{record.fully_immunized ? 'Yes' : 'No'}</span>
+                      <span>{record.newborn_babies ? 'Yes' : 'No'}</span>
                       <ExpandableNote value={record.remarks || record.notes} />
                       <RecordActions record={record} />
                     </div>
@@ -2039,15 +2040,6 @@ const HomeScreen = ({
     : 0;
   const maxPurokCount = Math.max(1, ...sharedHouseholdsByPurok.map(({ count }) => count));
   const [sharedPurokYear, sharedPurokMonthNumber] = sharedPurokMonth.split('-').map(Number);
-  const selectedCategoryIcon = {
-    residents: Users,
-    environmental: MapPin,
-    infantfeeding: Baby,
-    lactatingwoman: UserCircle,
-    pregnantwoman: Heart,
-    monthlynatal: Calendar,
-  }[selectedCategory] || UserCircle;
-
   const filteredCategories = categoriesWithCounts.filter((cat) => {
     if (!q) return true;
     if (cat.name.toLowerCase().includes(q)) return true;
@@ -2564,10 +2556,11 @@ const HomeScreen = ({
             >
               <div className="absolute -top-7 -right-6 h-24 w-24 rounded-full bg-white/10" aria-hidden="true" />
               <div className="absolute -bottom-10 -left-5 h-28 w-28 rounded-full bg-black/5" aria-hidden="true" />
-              <div className="relative z-10 mb-2 grid h-11 w-11 place-items-center text-white">
-                {React.createElement(selectedCategoryIcon, { size: 34, strokeWidth: 2.2, 'aria-hidden': true })}
-              </div>
-              <h3 className="relative z-10 max-w-full text-xl font-semibold leading-tight">{selectedCategoryData.name}</h3>
+              <h3 className={`relative z-10 w-full text-center font-extrabold uppercase leading-tight tracking-wide ${
+                selectedCategory === 'residents' ? 'text-[1.65rem]' : 'text-2xl'
+              }`}>
+                {selectedCategoryData.name}
+              </h3>
               <p className="relative z-10 mt-3 text-6xl font-bold leading-none">{liveCount}</p>
               <p className="relative z-10 mt-2 text-base text-white/90">Total Records</p>
             </div>
@@ -4006,9 +3999,11 @@ const NutriGridMobile = () => {
             </label>
             <input
               type="tel"
+              inputMode="numeric"
+              pattern="[0-9]*"
               autoComplete="tel"
               value={formData.contact_number}
-              onChange={(e) => setFormData({...formData, contact_number: e.target.value})}
+              onChange={(e) => setFormData({...formData, contact_number: digitsOnly(e.target.value)})}
               className="w-full px-4 py-3 border-2 border-purple-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-base"
               placeholder="09171234567"
             />

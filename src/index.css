@@ -57,6 +57,16 @@ code {
   text-transform: uppercase;
 }
 
+.pwa-ui-labels .pwa-normal-case {
+  text-transform: none;
+}
+
+.pwa-ui-labels .monthly-natality-iron-card {
+  background-color: #fff;
+  border-color: #fff;
+  --tw-ring-color: #fff;
+}
+
 .pwa-ui-labels .task-side-menu button {
   text-transform: none;
 }

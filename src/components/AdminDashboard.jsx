@@ -46,7 +46,11 @@ import ConfirmActionDialog from './ConfirmActionDialog';
 import RecordSyncStatus from './RecordSyncStatus';
 import { ImportRecordsExcelButton } from './RecordExcelActions';
 import { normalizeImportedRecordHeaders } from '../utils/recordExcel';
-import { getDeliveryCountsByQuarter } from '../utils/monthlyReportCalculations';
+import {
+  getComplementaryFeedingCountsByQuarter,
+  getDeliveryCountsByQuarter,
+  getIycfBreastfeedingCountsByQuarter,
+} from '../utils/monthlyReportCalculations';
 import {
   Home,
   Users,
@@ -2280,6 +2284,16 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       lactatingWomenData,
       REPORT_META.reportYear
     );
+    const complementaryFeedingCountsByQuarter = getComplementaryFeedingCountsByQuarter(
+      infantFeedingData,
+      REPORT_META.reportYear,
+      natalityData
+    );
+    const iycfBreastfeedingCountsByQuarter = getIycfBreastfeedingCountsByQuarter(
+      infantFeedingData,
+      REPORT_META.reportYear,
+      natalityData
+    );
     const sourceRows = [
       ['monthlynatal', natalityData],
       ['pregnantwoman', pregnantWomenData],
@@ -2299,7 +2313,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       'iron-lbw',
       'fic-9-12',
       'newborn-babies-origin',
-      'exclusive-breastfeeding',
     ]);
     const getRecordDate = (category, record) => {
       const raw = record._raw || record;
@@ -2307,7 +2320,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       if (category === 'pregnantwoman' || category === 'lactatingwoman') {
         return raw.date_of_registration || raw.created_at || '';
       }
-      if (category === 'infantfeeding') return raw.updated_at || raw.created_at || '';
+      if (category === 'infantfeeding') return raw.visit_date || raw.updated_at || raw.created_at || '';
       return raw.created_at || raw.visit_date || '';
     };
     const getDateParts = (category, record) => {
@@ -2374,18 +2387,36 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         if (category === 'lactatingwoman' && numericAmount(raw.iron_folic_acid) > 0) {
           add('iron-lactating', category, record);
         }
-        if (category === 'infantfeeding' && raw.feeding_3_month) {
-          add('exclusive-breastfeeding', category, record);
-        }
       });
     });
 
     return monthlyReportData.map((row) => {
       const next = { ...row };
-      const values = derived.get(`${Number(row.reportQuarter || 1)}:${row.slug}`);
+      const quarter = Number(row.reportQuarter || 1);
+      const values = derived.get(`${quarter}:${row.slug}`);
       if (row.isHeader) return next;
       if (row.slug === 'deliveries') {
-        Object.assign(next, deliveryCountsByQuarter.get(Number(row.reportQuarter || 1)) || {
+        Object.assign(next, deliveryCountsByQuarter.get(quarter) || {
+          m1M: 0,
+          m1F: 0,
+          m2M: 0,
+          m2F: 0,
+          m3M: 0,
+          m3F: 0,
+        });
+      } else if (row.slug === 'exclusive-breastfeeding') {
+        Object.assign(next, iycfBreastfeedingCountsByQuarter.get(quarter) || {
+          m1M: 0,
+          m1F: 0,
+          m2M: 0,
+          m2F: 0,
+          m3M: 0,
+          m3F: 0,
+        });
+      } else if (row.slug === 'comp-feeding-continued' || row.slug === 'comp-feeding-stopped') {
+        const feedingCounts = complementaryFeedingCountsByQuarter.get(quarter);
+        const indicator = row.slug === 'comp-feeding-continued' ? 'continued' : 'notBreastfeeding';
+        Object.assign(next, feedingCounts?.[indicator] || {
           m1M: 0,
           m1F: 0,
           m2M: 0,
