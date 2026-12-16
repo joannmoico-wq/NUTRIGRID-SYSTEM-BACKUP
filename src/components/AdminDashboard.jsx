@@ -209,15 +209,6 @@ function markAdminDataCacheFresh(userId) {
   }
 }
 
-const ADMIN_FORM_TITLES = {
-  residents: 'Residents - New Visit',
-  environmental: 'Environmental Sanitation - New Report',
-  infantfeeding: 'Infant Feeding - New Record',
-  lactatingwoman: 'Lactating Woman - New Registration',
-  pregnantwoman: 'Pregnant Woman - New Registration',
-  monthlynatal: 'Monthly Natality - New Record',
-};
-
 const ADMIN_FORM_GRADIENTS = {
   residents: 'linear-gradient(90deg, #3B82F6 0%, #1D4ED8 100%)',
   environmental: 'linear-gradient(90deg, #10B981 0%, #15803D 100%)',
@@ -225,6 +216,15 @@ const ADMIN_FORM_GRADIENTS = {
   lactatingwoman: 'linear-gradient(90deg, #F43F5E 0%, #DC2626 100%)',
   pregnantwoman: 'linear-gradient(90deg, #F472B6 0%, #F43F5E 100%)',
   monthlynatal: 'linear-gradient(90deg, #FBBF24 0%, #CA8A04 100%)',
+};
+
+const ADMIN_FORM_CATEGORY_NAMES = {
+  residents: 'Residents',
+  environmental: 'Environmental Sanitation',
+  infantfeeding: 'Infant Feeding',
+  lactatingwoman: 'Lactating Woman',
+  pregnantwoman: 'Pregnant Woman',
+  monthlynatal: 'Monthly Natality',
 };
 
 const BNS_RHM_SIGNATURE_OPTIONS = [
@@ -2304,7 +2304,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     const categoryDerivedSlugs = new Set([
       'vit-a-6-11',
       'vit-a-12-59',
-      'vit-a-postpartum',
       'wasted-mam',
       'severely-wasted-sam',
       'iron-pregnant',
@@ -2361,7 +2360,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         if (category === 'monthlynatal') {
           if (raw.vitamin_a === '6–11 months old (100,000 IU)') add('vit-a-6-11', category, record);
           if (raw.vitamin_a === '12–59 months old (200,000 IU)') add('vit-a-12-59', category, record);
-          if (raw.vitamin_a === 'Post-partum Women (200,000 IU)') add('vit-a-postpartum', category, record);
           if (numericAmount(raw.iron_status || raw.iron_given, 100) > 0) {
             add('iron-lbw', category, record);
           }
@@ -2386,6 +2384,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         }
         if (category === 'lactatingwoman' && numericAmount(raw.iron_folic_acid) > 0) {
           add('iron-lactating', category, record);
+        }
+        if (
+          category === 'lactatingwoman' &&
+          raw.vitamin_a === 'Post-partum Women (200,000 IU)'
+        ) {
+          add('vit-a-postpartum', category, record);
         }
       });
     });
@@ -3491,7 +3495,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       { label: 'Nutrition Status', colSpan: 3 },
       { label: 'Iron Drops for LBW/Preterm Babies', rowSpan: 2 },
       { label: 'Given Vitamin A', rowSpan: 2 },
-      { label: 'Vitamin A Quantity', rowSpan: 2 },
+      { label: 'Vitamin A Dose (IU)', rowSpan: 2 },
       { label: 'Fully Immunized (9–12 months)', rowSpan: 2 },
       { label: 'Newborn Babies', rowSpan: 2 },
       { label: 'Remarks', rowSpan: 2 },
@@ -3780,12 +3784,14 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   const lactatingExportHeaders = [
     'No.', 'Purok', 'Date Registration', 'Family Serial No.', 'Last Name', 'First Name',
     'Middle Name', 'Spouse', 'Contact', 'Birthday', 'Age', 'Civil Status', 'PhilHealth',
-    '4Ps', 'Wt.', 'Ht.', 'BMI', 'MUAC', 'Iron with Folic Acid', 'Date Delivered', 'Notes',
+    '4Ps', 'Wt.', 'Ht.', 'BMI', 'MUAC', 'Iron with Folic Acid', 'Date Delivered',
+    'Postpartum Vitamin A Status', 'Postpartum Vitamin A Dose (IU)', 'Notes',
   ];
   const lactatingExportRows = filteredLactating.map((row) => [
     row.no, row.purok, row.dateRegistration, row.familySerial, row.lastName, row.firstName,
     row.middleName, row.spouseName, row.contactNumber, row.birthday, row.age, row.civilStatus,
-    row.philhealth, row.fourPs, row.wt, row.ht, row.bmi, row.muac, row.ironFolicAcid, row.dateDelivered, row.notes,
+    row.philhealth, row.fourPs, row.wt, row.ht, row.bmi, row.muac, row.ironFolicAcid,
+    row.dateDelivered, row.vitaminAStatus, row.vitaminADose, row.notes,
   ]);
   const LactatingWomen = () => (
     <AdminReportTable
@@ -3828,6 +3834,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         'muac',
         'ironFolicAcid',
         'dateDelivered',
+        'vitaminAStatus',
+        'vitaminADose',
         'notes',
       ]}
       singleRowHeaders={[
@@ -3851,6 +3859,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         'MUAC',
         'Iron with Folic Acid',
         'Date Delivered',
+        'Postpartum Vitamin A Status',
+        'Postpartum Vitamin A Dose (IU)',
         'Notes',
       ]}
       reportHeader={
@@ -4042,7 +4052,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
   const natalityExportHeaders = [
     'No.', 'Purok', 'Mother', 'Mother Birthday', 'Mother Age', 'Child', 'Sex', 'DOB', 'Birth Weight', 'Follow-up Date',
     'AIM (Months)', 'Length (cm)', 'Wt (kg)', 'Height (cm)', 'W/A', 'H/A', 'W/L/H',
-    'Iron Drops for LBW/Preterm', 'Given Vitamin A', 'Vitamin A Quantity',
+    'Iron Drops for LBW/Preterm', 'Given Vitamin A', 'Vitamin A Dose (IU)',
     'Fully Immunized (9–12 months)', 'Newborn Babies', 'Remarks',
   ];
   const natalityExportRows = filteredNatality.map((row) => [
@@ -4187,21 +4197,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         },
         { title: 'Delete indicator', confirmLabel: 'Delete', destructive: true }
       )}
-      onAddLines={(lines) => {
-        requestAdminConfirmation(
-          `Save monthly data for ${lines.length} indicators?`,
-          async () => {
-            try {
-              const savedLines = await Promise.all(lines.map((line) => saveMonthlyReportLine(line)));
-              savedLines.forEach((savedLine) => upsertRecord(STORAGE_KEYS.monthlyReport, savedLine));
-              refreshData();
-            } catch (error) {
-              console.error('Could not save monthly report data:', error);
-              alert(error.message);
-            }
-          }
-        );
-      }}
       onGenerateReport={() => exportPdfFile({
         fileName: monthlyReportFileName,
         title: 'Essential Health Services Monthly Report',
@@ -4430,7 +4425,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               style={{ background: ADMIN_FORM_GRADIENTS[adminFormCategory] }}
             >
               <h2 id="admin-category-form-title" className="text-lg font-bold">
-                {ADMIN_FORM_TITLES[adminFormCategory]}
+                {adminEditingRecord ? 'Edit Record' : 'New Record'} - {ADMIN_FORM_CATEGORY_NAMES[adminFormCategory]}
               </h2>
               <button
                 type="button"

@@ -15,7 +15,9 @@ alter table public.infant_feeding
 alter table public.lactating_women
   add column if not exists purok text;
 alter table public.lactating_women
-  add column if not exists iron_folic_acid text;
+  add column if not exists iron_folic_acid text,
+  add column if not exists vitamin_a text,
+  add column if not exists vitamin_a_count text;
 alter table public.pregnant_women
   add column if not exists purok text;
 alter table public.pregnant_women

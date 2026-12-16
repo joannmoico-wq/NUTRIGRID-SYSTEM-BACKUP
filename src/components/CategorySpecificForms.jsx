@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Camera, MapPin, X } from 'lucide-react';
+import { Camera, MapPin, X } from 'lucide-react';
 import {
   calculateAgeInDays,
   calculateAgeInMonths as getCompletedAgeInMonths,
@@ -8,7 +8,10 @@ import {
   calculateWhoGrowthStatuses,
 } from '../utils/childGrowth';
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
-import { sanitizePersonName } from '../utils/personName';
+import {
+  capitalizePersonNameInitials,
+  sanitizePersonName,
+} from '../utils/personName';
 import { attachFormFieldProgression } from '../utils/formFieldProgression';
 import { digitsOnly } from '../utils/contactNumber';
 import {
@@ -16,6 +19,16 @@ import {
   getHouseholdHeadOptions,
 } from '../utils/personRecordAutofill';
 import { getEnvironmentalTotalPopulation } from '../utils/environmentalPopulation';
+import {
+  getEnvironmentalHouseholdCountErrors,
+  isTotalHouseholdCountInputAllowed,
+} from '../utils/environmentalHouseholdCounts';
+import {
+  getVitaminAForAge,
+  getVitaminADisplay,
+  getVitaminADose,
+  isPostpartumVitaminAEligible,
+} from '../utils/vitaminA';
 
 /**
  * CATEGORY-SPECIFIC FORMS FOR NUTRIGRID
@@ -177,12 +190,13 @@ function NameAutocompleteInput({
         required={required}
         data-optional={optional ? 'true' : undefined}
         autoComplete={autoComplete}
+        autoCapitalize="words"
         disabled={disabled}
         aria-autocomplete="list"
         aria-expanded={showSuggestions}
         value={value}
         onChange={(event) => {
-          onChange(event.target.value);
+          onChange(capitalizePersonNameInitials(event.target.value));
           setIsOpen(true);
         }}
         onFocus={() => setIsOpen(true)}
@@ -698,6 +712,19 @@ export const EnvironmentalSanitationForm = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const form = e.currentTarget;
+    const householdCountErrors = getEnvironmentalHouseholdCountErrors(formData);
+    const householdCountFields = ['total_hh', 'total_families', 'hh_with_occupation'];
+    householdCountFields.forEach((name) => {
+      form.elements.namedItem(name)?.setCustomValidity(householdCountErrors[name] || '');
+    });
+    const firstInvalidCount = householdCountFields.find((name) => householdCountErrors[name]);
+    if (firstInvalidCount) {
+      const field = form.elements.namedItem(firstInvalidCount);
+      field?.focus();
+      field?.reportValidity();
+      return;
+    }
     if (!validateCompleteForm(e)) return;
     setIsSubmitting(true);
     
@@ -728,6 +755,11 @@ export const EnvironmentalSanitationForm = ({
       onInvalidCapture={(event) => highlightIncompleteFormControls(event.currentTarget)}
       onChangeCapture={(event) => {
         event.target.setCustomValidity('');
+        if (['total_hh', 'total_families', 'hh_with_occupation'].includes(event.target.name)) {
+          ['total_hh', 'total_families', 'hh_with_occupation'].forEach((name) => {
+            event.currentTarget.elements.namedItem(name)?.setCustomValidity('');
+          });
+        }
         updateVisibleFormValidation(event.currentTarget);
       }}
       className="category-record-form space-y-4"
@@ -792,11 +824,19 @@ export const EnvironmentalSanitationForm = ({
           <input
             type="number"
             required
-            min="0"
+            min="1"
+            max="5"
+            step="1"
+            name="total_hh"
             value={formData.total_hh}
-            onChange={(e) => setFormData({...formData, total_hh: e.target.value})}
+            onChange={(e) => {
+              const { value } = e.target;
+              if (isTotalHouseholdCountInputAllowed(value)) {
+                setFormData((previous) => ({ ...previous, total_hh: value }));
+              }
+            }}
             className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            placeholder="e.g., 25"
+            placeholder="e.g., 1"
           />
         </div>
         <div>
@@ -804,11 +844,19 @@ export const EnvironmentalSanitationForm = ({
           <input
             type="number"
             required
-            min="0"
+            min={Math.max(1, Number(formData.total_hh) || 1)}
+            max="10"
+            step="1"
+            name="total_families"
             value={formData.total_families}
-            onChange={(e) => setFormData({...formData, total_families: e.target.value})}
+            onChange={(e) => {
+              const { value } = e.target;
+              if (value === '' || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 10)) {
+                setFormData((previous) => ({ ...previous, total_families: value }));
+              }
+            }}
             className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            placeholder="e.g., 20"
+            placeholder="e.g., 2"
           />
         </div>
       </div>
@@ -825,6 +873,8 @@ export const EnvironmentalSanitationForm = ({
             <input
               type="number"
               min="0"
+              step="1"
+              name={key}
               value={key === 'total_population' ? totalPopulation : formData[key]}
               readOnly={key === 'total_population'}
               onChange={key === 'total_population'
@@ -836,7 +886,7 @@ export const EnvironmentalSanitationForm = ({
               className={`mt-2 w-full rounded-lg border-2 border-blue-300 px-4 py-2 focus:ring-2 focus:ring-blue-500 ${
                 key === 'total_population' ? 'cursor-not-allowed bg-gray-100' : ''
               }`}
-              placeholder="e.g., 0"
+              placeholder="e.g., 1"
             />
           </label>
         ))}
@@ -1195,7 +1245,7 @@ export const EnvironmentalSanitationForm = ({
         <button
           type="submit"
           disabled={isSubmitting}
-          className="flex-1 bg-gradient-to-r from-emerald-500 to-green-700 text-white py-3 rounded-lg font-bold hover:from-emerald-600 hover:to-green-800 disabled:opacity-50 flex items-center justify-center gap-2"
+          className="flex-1 bg-gradient-to-r from-emerald-500 to-green-700 text-white py-3 rounded-lg text-sm sm:text-base font-bold hover:from-emerald-600 hover:to-green-800 disabled:opacity-50 flex items-center justify-center gap-2"
         >
           {isSubmitting ? (
             <>
@@ -1203,10 +1253,7 @@ export const EnvironmentalSanitationForm = ({
               Saving...
             </>
           ) : (
-            <>
-              <Check size={20} />
-              Save Environmental Data
-            </>
+            initialData ? 'Update Record' : 'Save Record'
           )}
         </button>
         <button
@@ -1432,7 +1479,7 @@ export const ResidentsForm = ({
       {submitError && <p role="alert" className="text-sm text-red-700">{submitError}</p>}
       <div className="flex gap-3">
         <button type="submit" className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 text-white py-3 rounded-lg font-bold">
-          {initialData ? 'Update Resident' : 'Save Resident Data'}
+          {initialData ? 'Update Record' : 'Save Record'}
         </button>
         <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
@@ -1701,18 +1748,18 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">LMP *</label>
+          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">LMP *</label>
           <input type="date" required value={formData.lmp} onChange={(e) => updateField('lmp', e.target.value)} className={fieldClass} />
         </div>
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">Expected Date of Delivery *</label>
+          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">Expected Date of Delivery *</label>
           <input type="date" required value={formData.expected_date_of_delivery} onChange={(e) => updateField('expected_date_of_delivery', e.target.value)} className={fieldClass} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">PhilHealth Member (Y/N) *</label>
+          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">PhilHealth Member (Y/N) *</label>
           <select required value={formData.philhealth_member} onChange={(e) => updateField('philhealth_member', e.target.value)} className={fieldClass}>
             <option value="">Select...</option>
             <option value="Y">Y</option>
@@ -1720,7 +1767,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">4Ps Beneficiary (Y/N) *</label>
+          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">4Ps Beneficiary (Y/N) *</label>
           <select required value={formData.four_ps_beneficiary} onChange={(e) => updateField('four_ps_beneficiary', e.target.value)} className={fieldClass}>
             <option value="">Select...</option>
             <option value="Y">Y</option>
@@ -1763,7 +1810,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-pink-500 to-rose-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
-          {isSubmitting ? 'Saving...' : 'Save Registration'}
+          {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
         <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
@@ -1799,12 +1846,16 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     bmi: '',
     muac: '',
     date_delivered: '',
+    vitamin_a: '',
     notes: '',
     photo_url: null,
     visited_by: userName,
     ...initialData,
     contact_number: digitsOnly(initialData?.contact_number),
     iron_folic_acid: digitsOnly(initialData?.iron_folic_acid),
+    vitamin_a_count: initialData?.vitamin_a === 'Post-partum Women (200,000 IU)'
+      ? '200000'
+      : '',
   }));
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1819,6 +1870,9 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
         next.bmi = (wt / (htM * htM)).toFixed(1);
       } else {
         next.bmi = '';
+      }
+      if (key === 'vitamin_a') {
+        next.vitamin_a_count = value === 'Post-partum Women (200,000 IU)' ? '200000' : '';
       }
       return next;
     });
@@ -1851,6 +1905,12 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
       ...formData,
       contact_number: digitsOnly(formData.contact_number),
       iron_folic_acid: digitsOnly(formData.iron_folic_acid),
+      vitamin_a: postpartumVitaminAEligible && postpartumVitaminAGiven
+        ? 'Post-partum Women (200,000 IU)'
+        : 'Not Given',
+      vitamin_a_count: postpartumVitaminAEligible && postpartumVitaminAGiven
+        ? digitsOnly(formData.vitamin_a_count)
+        : '',
       purok: assignedPurok || formData.purok,
       age: calculateAgeInYears(formData.birthday),
       category: 'lactatingwoman',
@@ -1863,6 +1923,16 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     });
     setIsSubmitting(false);
   };
+
+  const currentDate = new Date();
+  const today = [
+    currentDate.getFullYear(),
+    String(currentDate.getMonth() + 1).padStart(2, '0'),
+    String(currentDate.getDate()).padStart(2, '0'),
+  ].join('-');
+  const postpartumDays = calculateAgeInDays(formData.date_delivered, today);
+  const postpartumVitaminAEligible = isPostpartumVitaminAEligible(formData.date_delivered, today);
+  const postpartumVitaminAGiven = formData.vitamin_a === 'Post-partum Women (200,000 IU)';
 
   return (
     <form
@@ -2003,7 +2073,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">PhilHealth Member (Y/N) *</label>
+          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">PhilHealth Member (Y/N) *</label>
           <select required value={formData.philhealth_member} onChange={(e) => updateField('philhealth_member', e.target.value)} className={fieldClass}>
             <option value="">Select...</option>
             <option value="Y">Y</option>
@@ -2011,7 +2081,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">4Ps Beneficiary (Y/N) *</label>
+          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">4Ps Beneficiary (Y/N) *</label>
           <select required value={formData.four_ps_beneficiary} onChange={(e) => updateField('four_ps_beneficiary', e.target.value)} className={fieldClass}>
             <option value="">Select...</option>
             <option value="Y">Y</option>
@@ -2041,7 +2111,51 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Date Delivered *</label>
-        <input type="date" required value={formData.date_delivered} onChange={(e) => updateField('date_delivered', e.target.value)} className={fieldClass} />
+        <input type="date" required max={today} value={formData.date_delivered} onChange={(e) => updateField('date_delivered', e.target.value)} className={fieldClass} />
+      </div>
+
+      <div className="rounded-lg border border-gray-200 bg-white p-3">
+        <p className="mb-2 text-sm font-semibold text-gray-700">Post-partum Vitamin A (200,000 IU)</p>
+        <label className="flex items-start gap-3 text-sm font-semibold text-gray-700">
+          <input
+            type="checkbox"
+            checked={postpartumVitaminAEligible && postpartumVitaminAGiven}
+            disabled={!postpartumVitaminAEligible}
+            onChange={(e) => updateField(
+              'vitamin_a',
+              e.target.checked ? 'Post-partum Women (200,000 IU)' : 'Not Given'
+            )}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
+          />
+          <span>
+            Vitamin A capsule given
+            <span className="mt-1 block text-xs font-normal text-gray-600">
+              {postpartumVitaminAEligible
+                ? 'Eligible within 1 month (0–30 days) after delivery.'
+                : postpartumDays !== '' && Number(postpartumDays) > 30
+                  ? 'Not Given: eligible only within 1 month (0–30 days) after delivery.'
+                  : 'Enter a valid Date Delivered within the eligible period.'}
+            </span>
+          </span>
+        </label>
+        <div className="mt-3 flex items-center gap-2">
+          <label htmlFor="lactating-vitamin-a-dose" className="text-sm font-semibold text-gray-700">
+            Dosage
+          </label>
+          <input
+            id="lactating-vitamin-a-dose"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]{1,6}"
+            maxLength={6}
+            disabled={!postpartumVitaminAEligible || !postpartumVitaminAGiven}
+            value={postpartumVitaminAGiven ? '200000' : ''}
+            readOnly
+            className={`${fieldClass} max-w-48`}
+            aria-describedby="lactating-vitamin-a-unit"
+          />
+          <span id="lactating-vitamin-a-unit" className="text-sm font-semibold text-gray-700">IU</span>
+        </div>
       </div>
 
       <div>
@@ -2059,7 +2173,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-red-600 to-red-700 text-white py-3 rounded-lg font-bold disabled:opacity-50">
-          {isSubmitting ? 'Saving...' : 'Save Registration'}
+          {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
         <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
@@ -2107,13 +2221,15 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       ...initialData,
     };
     const initialAim = getCompletedAgeInMonths(initial.dob, initial.dow);
+    const initialVitaminA = getVitaminAForAge(initial.dob, initial.dow);
     return {
       ...initial,
       aim: initialAim,
       fully_immunized: isFullyImmunizedAgeEligible(initialAim) && Boolean(initial.fully_immunized),
       newborn_babies: isNewbornByWeighingDate(initial.dob, initial.dow),
       mother_age: calculateAgeInYears(initial.mother_birthday) || initial.mother_age,
-      vitamin_a_count: digitsOnly(initial.vitamin_a_count),
+      vitamin_a: initialVitaminA,
+      vitamin_a_count: getVitaminADose(initialVitaminA),
       remarks: initialData?.remarks || initialData?.notes || '',
       notes: undefined,
     };
@@ -2129,6 +2245,8 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
         const dow = key === 'dow' ? value : prev.dow;
         next.aim = getCompletedAgeInMonths(dob, dow);
         next.newborn_babies = isNewbornByWeighingDate(dob, dow);
+        next.vitamin_a = getVitaminAForAge(dob, dow);
+        next.vitamin_a_count = getVitaminADose(next.vitamin_a);
         if (!isFullyImmunizedAgeEligible(next.aim) || !isFullyImmunizedAgeEligible(prev.aim)) {
           next.fully_immunized = false;
         }
@@ -2168,6 +2286,12 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
         ...updates,
         mother_age: calculateAgeInYears(motherBirthday) || updates.mother_age || previous.mother_age,
         aim,
+        vitamin_a: childChanged
+          ? getVitaminAForAge(dob, weighingDate)
+          : previous.vitamin_a,
+        vitamin_a_count: childChanged
+          ? getVitaminADose(getVitaminAForAge(dob, weighingDate))
+          : previous.vitamin_a_count,
         fully_immunized: !childChanged
           && isFullyImmunizedAgeEligible(aim)
           && isFullyImmunizedAgeEligible(previous.aim)
@@ -2195,6 +2319,8 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
   });
   const useHeight = Number(formData.aim) >= 24;
   const fullyImmunizedEligible = isFullyImmunizedAgeEligible(formData.aim);
+  const vitaminADisplay = getVitaminADisplay(formData.dob, formData.dow);
+  const vitaminAEligible = Boolean(getVitaminAForAge(formData.dob, formData.dow));
   const isLowBirthWeight = Number(formData.birth_weight) > 0 && Number(formData.birth_weight) < 2.5;
 
   const handleSubmit = (e) => {
@@ -2375,10 +2501,8 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       </p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className={`monthly-natality-iron-card rounded-lg border p-3 transition-colors ${
-          isLowBirthWeight ? 'border-amber-400 bg-amber-50 ring-1 ring-amber-200' : 'border-transparent'
-        }`}>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">
+        <div className="monthly-natality-iron-card">
+          <label className="block sm:min-h-[2.5rem] text-sm font-semibold text-gray-700 mb-2">
             No. of Infants Given Iron Drops for LBW/Preterm Babies
           </label>
           <input
@@ -2398,7 +2522,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
           />
           <p
             className={`mt-2 text-xs font-semibold ${
-              isLowBirthWeight ? 'text-amber-900' : 'text-gray-500'
+              isLowBirthWeight ? 'text-gray-700' : 'text-gray-500'
             }`}
             role={isLowBirthWeight ? 'status' : undefined}
           >
@@ -2406,7 +2530,20 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
               ? 'Low birth weight detected (< 2.5 kg). Verify whether iron drops were given: enter 1 if yes or 0 if no.'
               : 'For LBW/preterm babies, verify whether iron drops were given: enter 1 if yes or 0 if no.'}
           </p>
-          <label className="mt-4 flex items-start gap-3 px-1 py-1 text-sm font-semibold leading-tight text-gray-700">
+        </div>
+        <div>
+          <label className="block sm:min-h-[2.5rem] text-sm font-semibold text-gray-700 mb-2">Given Vitamin A</label>
+          <input
+            type="text"
+            value={vitaminADisplay}
+            readOnly
+            disabled={!vitaminAEligible}
+            className={`${fieldClass} bg-gray-50 disabled:bg-gray-50 disabled:text-gray-500 disabled:opacity-100`}
+            placeholder="Auto-calculated from DOB & DOW"
+          />
+        </div>
+        <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-sm font-semibold leading-tight text-gray-700">
             <input
               type="checkbox"
               checked={Boolean(formData.newborn_babies)}
@@ -2418,7 +2555,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
               aria-hidden="true"
               className={`grid h-5 w-5 shrink-0 place-items-center rounded border text-xs font-extrabold ${
                 formData.newborn_babies
-                  ? 'border-amber-600 bg-amber-500 text-white'
+                  ? 'border-gray-600 bg-gray-600 text-white'
                   : 'border-gray-400 bg-white text-gray-500'
               }`}
             >
@@ -2431,25 +2568,21 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
               </span>
             </span>
           </label>
-          <div className={`mt-3 transition-colors ${
-            fullyImmunizedEligible ? 'bg-amber-50/70' : ''
-          }`}>
-            <label className="flex items-start gap-3 px-1 py-1 text-sm font-semibold leading-tight text-gray-700">
+          <div className="rounded-lg border border-gray-200 bg-white p-3">
+            <label className="flex items-start gap-3 text-sm font-semibold leading-tight text-gray-700">
               <input
                 type="checkbox"
                 checked={fullyImmunizedEligible && Boolean(formData.fully_immunized)}
                 disabled={!fullyImmunizedEligible}
                 onChange={(e) => updateField('fully_immunized', e.target.checked)}
                 aria-describedby="fully-immunized-note"
-                className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-gray-600"
               />
               <span>
                 Fully Immunized Children (9–12 months)
                 <span
                   id="fully-immunized-note"
-                  className={`pwa-normal-case mt-2 block text-xs font-normal ${
-                    fullyImmunizedEligible ? 'text-amber-900' : 'text-gray-500'
-                  }`}
+                  className="pwa-normal-case mt-2 block text-xs font-normal text-gray-500"
                 >
                   {fullyImmunizedEligible
                     ? formData.fully_immunized
@@ -2460,24 +2593,6 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
               </span>
             </label>
           </div>
-        </div>
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">Given Vitamin A</label>
-          <select value={formData.vitamin_a} onChange={(e) => updateField('vitamin_a', e.target.value)} className={fieldClass}>
-            <option value="">—</option>
-            <option value="6–11 months old (100,000 IU)">6–11 months old (100,000 IU)</option>
-            <option value="12–59 months old (200,000 IU)">12–59 months old (200,000 IU)</option>
-            <option value="Post-partum Women (200,000 IU)">Post-partum Women (200,000 IU)</option>
-          </select>
-          <input
-            type="text"
-            value={formData.vitamin_a_count}
-            onChange={(e) => updateField('vitamin_a_count', digitsOnly(e.target.value))}
-            className={`${fieldClass} mt-2`}
-            inputMode="numeric"
-            pattern="[0-9]*"
-            placeholder="e.g., 1"
-          />
         </div>
         <div className="sm:col-span-2">
           <label className="block text-sm font-semibold text-gray-700 mb-2">Remarks</label>
@@ -2496,7 +2611,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
 
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
-          {isSubmitting ? 'Saving...' : 'Save Record'}
+          {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
         <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
@@ -2712,7 +2827,7 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div className="flex gap-3 pt-2">
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-violet-500 to-purple-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
-          {isSubmitting ? 'Saving...' : 'Save Record'}
+          {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
         <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel

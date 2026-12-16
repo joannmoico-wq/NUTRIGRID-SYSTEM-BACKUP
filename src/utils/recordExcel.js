@@ -114,6 +114,8 @@ const IMPORT_COLUMN_ALIASES = {
     bmi: 'bmi',
     muac: 'muac',
     'iron with folic acid': 'iron_folic_acid',
+    'postpartum vitamin a status': 'vitamin_a',
+    'postpartum vitamin a dose (iu)': 'vitamin_a_count',
     'date delivered': 'date_delivered',
   },
   monthlynatal: {
@@ -135,6 +137,7 @@ const IMPORT_COLUMN_ALIASES = {
     'iron drops for lbw/preterm': 'iron_status',
     'given vitamin a': 'vitamin_a',
     'vitamin a quantity': 'vitamin_a_count',
+    'vitamin a dose (iu)': 'vitamin_a_count',
     'fully immunized (9–12 months)': 'fully_immunized',
     'newborn babies': 'newborn_babies',
     remarks: 'remarks',
@@ -260,6 +263,15 @@ export function normalizeImportedRecordHeaders(rows, category) {
           ['fully_immunized', 'newborn_babies'].includes(field)
         ) {
           return [[field, ['✓', 'true', 'yes', '1'].includes(String(value).trim().toLowerCase())]];
+        }
+        if (category === 'lactatingwoman' && field === 'vitamin_a' && value === 'Given') {
+          return [[field, 'Post-partum Women (200,000 IU)']];
+        }
+        if (
+          ['lactatingwoman', 'monthlynatal'].includes(category) &&
+          field === 'vitamin_a_count'
+        ) {
+          return [[field, String(value ?? '').replace(/\D/g, '')]];
         }
         return [[field, value]];
       })

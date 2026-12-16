@@ -1,6 +1,7 @@
 import Dexie from 'dexie';
 import { DEFAULT_MONTHLY_REPORT_LINES, mergeMonthlyReportLines } from './monthlyReportTemplate';
 import { calculateAgeInYears } from './childGrowth';
+import { formatVitaminADose } from './vitaminA';
 
 /** Shared localStorage keys (Field Worker + Admin) */
 export const STORAGE_KEYS = {
@@ -604,7 +605,7 @@ const SEARCH_FIELDS_BY_CATEGORY = {
     'date_delivered', 'dateRegistration', 'familySerial', 'lastName', 'firstName',
     'middleName', 'spouseName', 'contactNumber', 'civilStatus', 'philhealth', 'fourPs',
     'wt', 'ht', 'dateDelivered',
-    'iron_folic_acid',
+    'iron_folic_acid', 'vitamin_a', 'vitamin_a_count',
   ],
   pregnantwoman: [
     'purok', 'date_of_registration', 'family_serial_number', 'last_name', 'first_name',
@@ -925,6 +926,10 @@ export function toAdminLactating(records) {
     bmi: r.bmi ?? '—',
     muac: r.muac ?? '—',
     ironFolicAcid: r.iron_folic_acid || '—',
+    vitaminAStatus: r.vitamin_a === 'Post-partum Women (200,000 IU)' ? 'Given' : 'Not Given',
+    vitaminADose: r.vitamin_a === 'Post-partum Women (200,000 IU)'
+      ? formatVitaminADose(r.vitamin_a_count)
+      : '—',
     dateDelivered: r.date_delivered || '—',
     notes: r.notes || '—',
     status: r.status || (r.synced ? 'Synced' : 'Pending'),
@@ -956,6 +961,15 @@ export function fromAdminLactating(row) {
     bmi: row.bmi,
     muac: row.muac,
     iron_folic_acid: row.ironFolicAcid,
+    vitamin_a: row.vitaminAStatus === 'Post-partum Women (200,000 IU)' ||
+      row.vitaminAStatus === 'Given'
+      ? 'Post-partum Women (200,000 IU)'
+      : 'Not Given',
+    vitamin_a_count: row.vitaminAStatus === 'Given'
+      ? String(row.vitaminADose || '').replace(/\D/g, '')
+      : row.vitaminAStatus === 'Post-partum Women (200,000 IU)'
+        ? String(row.vitaminADose || '').replace(/\D/g, '')
+        : '',
     date_delivered: row.dateDelivered,
     notes: row.notes === '—' ? '' : row.notes,
     synced: false,
@@ -1051,7 +1065,7 @@ export function toAdminNatality(records) {
     wLH: r.w_l_h || '—',
     ironStatus: r.iron_status || r.iron_given || '—',
     vitaminA: r.vitamin_a || '—',
-    vitaminACount: r.vitamin_a_count || '—',
+    vitaminACount: formatVitaminADose(r.vitamin_a_count),
     fullyImmunized: r.fully_immunized ? 'Yes' : 'No',
     newbornBabies: r.newborn_babies ? 'Yes' : 'No',
     remarks: r.remarks || r.notes || '—',
@@ -1085,7 +1099,7 @@ export function fromAdminNatality(row) {
     w_l_h: row.wLH,
     iron_status: row.ironStatus,
     vitamin_a: row.vitaminA,
-    vitamin_a_count: row.vitaminACount,
+    vitamin_a_count: String(row.vitaminACount || '').replace(/\D/g, ''),
     fully_immunized: row.fullyImmunized === 'Yes',
     newborn_babies: row.newbornBabies === 'Yes',
     remarks: row.remarks,

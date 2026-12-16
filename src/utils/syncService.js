@@ -45,7 +45,14 @@ const RECORD_TABLES = {
   lactatingwoman: {
     table: 'lactating_women',
     idColumn: 'lactating_id',
-    fields: { wt: 'weight', ht: 'height', notes: 'notes', iron_folic_acid: 'iron_folic_acid' },
+    fields: {
+      wt: 'weight',
+      ht: 'height',
+      notes: 'notes',
+      iron_folic_acid: 'iron_folic_acid',
+      vitamin_a: 'vitamin_a',
+      vitamin_a_count: 'vitamin_a_count',
+    },
   },
   pregnantwoman: {
     table: 'pregnant_women',
@@ -515,6 +522,8 @@ function buildTableRecord(category, record, deviceId, localId, userId) {
       bmi: asNumberOrNull(record.bmi),
       muac: asNumberOrNull(record.muac),
       iron_folic_acid: record.iron_folic_acid || null,
+      vitamin_a: record.vitamin_a || null,
+      vitamin_a_count: record.vitamin_a_count || null,
       date_delivered: record.date_delivered || null,
       notes: record.notes || null,
     },

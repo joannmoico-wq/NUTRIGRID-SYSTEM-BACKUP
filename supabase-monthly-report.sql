@@ -61,9 +61,9 @@ with indicator_template(sort_order, slug, indicator, is_header) as (
     (2, 'wasted-mam', 'Wasted (MAM)', false),
     (3, 'severely-wasted-sam', 'Severely Wasted (SAM)', false),
     (4, 'hdr-vitamin-a', 'Given Vitamin A', true),
-    (5, 'vit-a-6-11', '6–11 months old (100,000 IU)', false),
-    (6, 'vit-a-12-59', '12–59 months old (200,000 IU)', false),
-    (7, 'vit-a-postpartum', 'Post-partum Women (200,000 IU)', false),
+    (5, 'vit-a-6-11', '6–11 months old (given 1 dose - 100,000 IU)', false),
+    (6, 'vit-a-12-59', '12–59 months old (given 2 dose - 200,000 IU)', false),
+    (7, 'vit-a-postpartum', 'Post-Partum Woman (given 1 dose - 200,000 IU)', false),
     (8, 'hdr-iron-folic', 'No. Given Iron with Folic Acid', true),
     (9, 'iron-pregnant', 'Pregnant (180 tabs)', false),
     (10, 'iron-adolescent', 'Adolescent Pregnant (180 tabs)', false),
@@ -122,7 +122,17 @@ cross join (
     (3, 'July', 'August', 'September'),
     (4, 'October', 'November', 'December')
 ) as batch(report_quarter, month_1_name, month_2_name, month_3_name)
-on conflict (barangay, report_year, report_quarter, slug) do nothing;
+on conflict (barangay, report_year, report_quarter, slug) do update
+set indicator = excluded.indicator,
+    category = excluded.category,
+    subcategory = excluded.subcategory,
+    group_label = excluded.group_label,
+    is_header = excluded.is_header,
+    sort_order = excluded.sort_order,
+    month_1_name = excluded.month_1_name,
+    month_2_name = excluded.month_2_name,
+    month_3_name = excluded.month_3_name,
+    updated_at = now();
 
 create or replace function public.set_monthly_report_updated_at()
 returns trigger

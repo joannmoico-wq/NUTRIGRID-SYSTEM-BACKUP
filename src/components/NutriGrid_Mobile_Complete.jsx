@@ -53,6 +53,7 @@ import {
   toAdminEnvironmental,
 } from '../utils/bnsStorage';
 import { digitsOnly } from '../utils/contactNumber';
+import { formatVitaminADose } from '../utils/vitaminA';
 import {
   signInWithSupabase,
   restoreSupabaseSession,
@@ -1171,6 +1172,8 @@ const RecordsList = ({
       'MUAC',
       'Iron with Folic Acid',
       'Date Delivered',
+      'Postpartum Vitamin A Status',
+      'Postpartum Vitamin A Dose (IU)',
       'Notes',
     ];
     const lwRows = allLwRecords.map((record, index) => [
@@ -1194,6 +1197,10 @@ const RecordsList = ({
       record.muac ?? '—',
       record.iron_folic_acid || '—',
       formatTableDate(record.date_delivered),
+      record.vitamin_a === 'Post-partum Women (200,000 IU)' ? 'Given' : 'Not Given',
+      record.vitamin_a === 'Post-partum Women (200,000 IU)'
+        ? formatVitaminADose(record.vitamin_a_count)
+        : '—',
       record.notes || '—',
     ]);
 
@@ -1224,8 +1231,8 @@ const RecordsList = ({
         <div className="px-3 pt-4">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="overflow-x-auto">
-              <div className="min-w-[1600px]">
-                <div className="grid grid-cols-[repeat(24,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wide text-center">
+              <div className="min-w-[1900px]">
+                <div className="grid grid-cols-[repeat(26,minmax(4.5rem,1fr))] gap-1 px-3 py-3 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wide text-center">
                   {selectionHeader(allLwRecords)}
                   {[lwHeader[0], 'Status', ...lwHeader.slice(1), 'Actions'].map((label) => (
                     <span key={label} className="truncate">
@@ -1241,7 +1248,7 @@ const RecordsList = ({
                   allLwRecords.map((record, idx) => (
                     <div
                       key={record.id ?? idx}
-                      className={`grid grid-cols-[repeat(24,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
+                      className={`grid grid-cols-[repeat(26,minmax(4.5rem,1fr))] gap-1 px-3 py-2.5 border-b border-gray-100 text-[11px] text-gray-800 items-center text-center ${selectedRecordIds.has(selectionKey(record, idx)) ? 'bg-violet-50' : ''}`}
                     >
                       {selectionCell(record, idx)}
                       <span>{idx + 1}</span>
@@ -1265,6 +1272,10 @@ const RecordsList = ({
                       <span>{record.muac ?? '—'}</span>
                       <span>{record.iron_folic_acid || '—'}</span>
                       <span>{formatTableDate(record.date_delivered)}</span>
+                      <span>{record.vitamin_a === 'Post-partum Women (200,000 IU)' ? 'Given' : 'Not Given'}</span>
+                      <span>{record.vitamin_a === 'Post-partum Women (200,000 IU)'
+                        ? formatVitaminADose(record.vitamin_a_count)
+                        : '—'}</span>
                       <ExpandableNote value={record.notes} />
                       <RecordActions record={record} />
                     </div>
@@ -1305,7 +1316,7 @@ const RecordsList = ({
       'W/L/H',
       'Iron Drops for LBW/Preterm',
       'Given Vitamin A',
-      'Vitamin A Quantity',
+      'Vitamin A Dose (IU)',
       'Fully Immunized (9–12 months)',
       'Newborn Babies',
       'Remarks',
@@ -1330,7 +1341,7 @@ const RecordsList = ({
       record.w_l_h || '—',
       record.iron_status || record.iron_given || '—',
       record.vitamin_a || '—',
-      record.vitamin_a_count || '—',
+      formatVitaminADose(record.vitamin_a_count),
       record.fully_immunized ? 'Yes' : 'No',
       record.newborn_babies ? 'Yes' : 'No',
       record.remarks || record.notes || '—',
@@ -1401,7 +1412,7 @@ const RecordsList = ({
                       <span>{record.w_l_h || '—'}</span>
                       <span className="truncate">{record.iron_status || record.iron_given || '—'}</span>
                       <span className="truncate">{record.vitamin_a || '—'}</span>
-                      <span>{record.vitamin_a_count || '—'}</span>
+                      <span>{formatVitaminADose(record.vitamin_a_count)}</span>
                       <span>{record.fully_immunized ? 'Yes' : 'No'}</span>
                       <span>{record.newborn_babies ? 'Yes' : 'No'}</span>
                       <ExpandableNote value={record.remarks || record.notes} />
@@ -2642,7 +2653,7 @@ const HomeScreen = ({
               className={`sticky top-0 bg-gradient-to-r ${selectedCategoryData?.gradient} px-5 py-4 flex items-center justify-between rounded-t-3xl text-white sm:rounded-t-2xl`}
             >
               <h2 className="text-lg font-bold pr-2">
-                {selectedCategoryData?.name} — {editingRecord ? 'Edit Record' : 'New Visit'}
+                {editingRecord ? 'Edit Record' : 'New Record'} - {selectedCategoryData?.name}
               </h2>
               <button
                 type="button"

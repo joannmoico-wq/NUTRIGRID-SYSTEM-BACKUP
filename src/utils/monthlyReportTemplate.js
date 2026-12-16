@@ -45,9 +45,9 @@ export const DEFAULT_MONTHLY_REPORT_LINES = [
   reportLine({ id: 2, slug: 'wasted-mam', indicator: 'Wasted (MAM)' }),
   reportLine({ id: 3, slug: 'severely-wasted-sam', indicator: 'Severely Wasted (SAM)' }),
   reportLine({ id: 4, slug: 'hdr-vitamin-a', indicator: 'Given Vitamin A', isHeader: true }),
-  reportLine({ id: 5, slug: 'vit-a-6-11', indicator: '6–11 months old (100,000 IU)' }),
-  reportLine({ id: 6, slug: 'vit-a-12-59', indicator: '12–59 months old (200,000 IU)' }),
-  reportLine({ id: 7, slug: 'vit-a-postpartum', indicator: 'Post-partum Women (200,000 IU)' }),
+  reportLine({ id: 5, slug: 'vit-a-6-11', indicator: '6–11 months old (given 1 dose - 100,000 IU)' }),
+  reportLine({ id: 6, slug: 'vit-a-12-59', indicator: '12–59 months old (given 2 dose - 200,000 IU)' }),
+  reportLine({ id: 7, slug: 'vit-a-postpartum', indicator: 'Post-Partum Woman (given 1 dose - 200,000 IU)' }),
   reportLine({ id: 8, slug: 'hdr-iron-folic', indicator: 'No. Given Iron with Folic Acid', isHeader: true }),
   reportLine({ id: 9, slug: 'iron-pregnant', indicator: 'Pregnant (180 tabs)' }),
   reportLine({ id: 10, slug: 'iron-adolescent', indicator: 'Adolescent Pregnant (180 tabs)' }),
@@ -86,13 +86,16 @@ const BATCH_MONTHS = [
 ];
 
 export function mergeMonthlyReportLines(savedRows = []) {
-  const saved = Array.isArray(savedRows) ? savedRows : [];
+  const saved = (Array.isArray(savedRows) ? savedRows : []).filter(
+    (row) => row?.slug === 'vit-a-postpartum'
+      || row?.indicator !== 'Post-partum Women (200,000 IU)'
+  );
   const savedByKey = new Map(saved.map((row) => [lineKey(row), row]));
 
   const defaultLines = BATCH_MONTHS.flatMap((months, batchIndex) =>
-    DEFAULT_MONTHLY_REPORT_LINES.map((template) => ({
+    DEFAULT_MONTHLY_REPORT_LINES.map((template, lineIndex) => ({
       ...template,
-      id: template.id + (batchIndex * DEFAULT_MONTHLY_REPORT_LINES.length),
+      id: lineIndex + 1 + (batchIndex * DEFAULT_MONTHLY_REPORT_LINES.length),
       reportQuarter: batchIndex + 1,
       month1Name: months[0],
       month2Name: months[1],
@@ -108,7 +111,9 @@ export function mergeMonthlyReportLines(savedRows = []) {
       ...existing,
       id: existing.id ?? template.id,
       slug: existing.slug || template.slug,
-      indicator: existing.indicator || template.indicator,
+      indicator: ['vit-a-6-11', 'vit-a-12-59', 'vit-a-postpartum'].includes(template.slug)
+        ? template.indicator
+        : existing.indicator || template.indicator,
       isHeader: existing.isHeader ?? template.isHeader,
       sortOrder: existing.sortOrder ?? template.sortOrder,
       reportQuarter: existing.reportQuarter ?? template.reportQuarter,

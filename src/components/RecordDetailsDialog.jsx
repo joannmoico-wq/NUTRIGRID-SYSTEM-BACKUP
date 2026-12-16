@@ -477,7 +477,7 @@ const BUILDERS = {
     const careItems = [
       raw.vitamin_a && {
         label: 'Vitamin A',
-        value: join([raw.vitamin_a, raw.vitamin_a_count && `(×${raw.vitamin_a_count})`], ' '),
+        value: String(raw.vitamin_a),
         tone: 'amber',
       },
       (raw.iron_status || raw.iron_given) && {
@@ -586,7 +586,14 @@ const BUILDERS = {
         ['PhilHealth & 4Ps', join([has(raw.philhealth_member) && `PhilHealth: ${yn(raw.philhealth_member)}`, has(raw.four_ps_beneficiary) && `4Ps: ${yn(raw.four_ps_beneficiary)}`])],
         ['Assigned health worker', ctx.worker],
       ],
-      careItems: ironCareItems(raw),
+      careItems: [
+        ...ironCareItems(raw),
+        raw.vitamin_a === 'Post-partum Women (200,000 IU)' && {
+          label: 'Vitamin A',
+          value: 'Given 1 dose - 200,000 IU',
+          tone: 'amber',
+        },
+      ].filter(Boolean),
       centerCareItems: Boolean(ctx.compact),
       hideCareSummary: true,
       remarks: String(raw.notes || '').trim(),
