@@ -10,6 +10,11 @@ test('person names exclude numbers and unsupported characters while preserving n
   assert.equal(sanitizePersonName('Élodie 3'), 'Élodie ');
 });
 
+test('allows periods when sanitizing a household head name', () => {
+  assert.equal(sanitizePersonName('P.Era', { allowPeriod: true }), 'P.Era');
+  assert.equal(sanitizePersonName('P.Era'), 'PEra');
+});
+
 test('capitalizes the first letter of each person-name word', () => {
   assert.equal(
     capitalizePersonNameInitials("maria o’neil-santos"),

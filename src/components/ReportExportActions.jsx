@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, FileDown, FileUp, Mail, Send, Trash2, X } from 'lucide-react';
 import { removeNotesColumns } from '../utils/reportExport';
+import CancelConfirmationButton from './CancelConfirmationButton';
+
+// Set to true to restore the e-signature controls; the approval block is separate.
+export const REPORT_ESIGNATURES_ENABLED = false;
+export const REPORT_APPROVAL_BLOCK_ENABLED = true;
 
 function dataUrlToBytes(dataUrl) {
   const base64 = dataUrl.split(',')[1];
@@ -73,6 +78,7 @@ export default function ReportExportActions({
   fileName,
   headers,
   rows,
+  documentHeader,
   preamble = [],
   onExportPdf,
   onSendEmail,
@@ -118,12 +124,16 @@ export default function ReportExportActions({
     };
   }, [menuOpen]);
 
-  const signatures = signatureOptions.length
-    ? signatureOptions.map((option) => signatureSlots[option.id]).filter(Boolean)
-    : Object.values(signatureSlots);
-  const allSignaturesAdded = signatureOptions.length
-    ? signatureOptions.every((option) => Boolean(signatureSlots[option.id]))
-    : signatures.length > 0;
+  const signatures = REPORT_ESIGNATURES_ENABLED
+    ? signatureOptions.length
+      ? signatureOptions.map((option) => signatureSlots[option.id]).filter(Boolean)
+      : Object.values(signatureSlots)
+    : [];
+  const allSignaturesAdded = !REPORT_ESIGNATURES_ENABLED || (
+    signatureOptions.length
+      ? signatureOptions.every((option) => Boolean(signatureSlots[option.id]))
+      : signatures.length > 0
+  );
 
   const removeSignature = (signerId) => {
     setSignatureSlots((current) => {
@@ -173,7 +183,7 @@ export default function ReportExportActions({
     reader.readAsDataURL(file);
   };
 
-  const createSignedPdfPreview = async () => {
+  const createPdfPreview = async () => {
     const result = await onExportPdf(signatures, { preview: true });
     const blob = result instanceof Blob
       ? result
@@ -181,7 +191,7 @@ export default function ReportExportActions({
         ? await fetch(result).then((response) => response.blob())
         : null;
     if (!blob || !blob.type.startsWith('application/pdf')) {
-      throw new Error('Could not generate the signed PDF preview.');
+      throw new Error('Could not generate the PDF preview.');
     }
     const url = URL.createObjectURL(blob);
     setSignedPdfUrl(url);
@@ -199,7 +209,7 @@ export default function ReportExportActions({
     setSignedPdfUrl('');
     setSignedPdfBlob(null);
     try {
-      await createSignedPdfPreview();
+      await createPdfPreview();
     } catch (previewError) {
       console.error('Could not prepare monthly report email preview:', previewError);
       setError(previewError.message);
@@ -230,8 +240,8 @@ export default function ReportExportActions({
       });
       setEmailSent(true);
     } catch (sendError) {
-      console.error('Could not send signed monthly report:', sendError);
-      setError(sendError.message || 'Could not send the signed PDF.');
+      console.error('Could not send monthly report:', sendError);
+      setError(sendError.message || 'Could not send the PDF.');
     } finally {
       setBusy(false);
     }
@@ -300,6 +310,65 @@ export default function ReportExportActions({
         { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
       ])
     );
+    const headerFields = documentHeader?.fields || [];
+    const headerColumnCount = Math.min(
+      headerFields.length,
+      Math.max(1, Number(documentHeader?.columns) || 3)
+    );
+    const headerColumnWidths = headerColumnCount
+      ? Array.from({ length: headerColumnCount }, (_, index) =>
+          Math.floor(wordTableWidth / headerColumnCount) +
+          (index < wordTableWidth % headerColumnCount ? 1 : 0)
+        )
+      : [];
+    const compactHeaderRows = [];
+    if (documentHeader?.metadataStyle === 'compact') {
+      for (let offset = 0; offset < headerFields.length; offset += headerColumnCount) {
+        const fieldsInRow = headerFields.slice(offset, offset + headerColumnCount);
+        compactHeaderRows.push(new TableRow({
+          cantSplit: true,
+          children: Array.from({ length: headerColumnCount }, (_, index) => {
+            const field = fieldsInRow[index];
+            return new TableCell({
+              width: { size: headerColumnWidths[index], type: WidthType.DXA },
+              margins: { top: 80, bottom: 80, left: 140, right: 140 },
+              verticalAlignment: 'center',
+              borders: noBorders,
+              children: field
+                ? [
+                    new Paragraph({
+                      spacing: { before: 0, after: 30 },
+                      children: [new TextRun({
+                        text: String(field.label || '').toUpperCase(),
+                        size: 14,
+                        color: '8290A0',
+                      })],
+                    }),
+                    new Paragraph({
+                      spacing: { before: 0, after: 0 },
+                      children: [new TextRun({
+                        text: String(field.value || ''),
+                        bold: true,
+                        size: 20,
+                        color: '1E293B',
+                      })],
+                    }),
+                  ]
+                : [new Paragraph({ children: [new TextRun({ text: '' })] })],
+            });
+          }),
+        }));
+      }
+    }
+    const compactHeaderTable = compactHeaderRows.length
+      ? new Table({
+          rows: compactHeaderRows,
+          width: { size: wordTableWidth, type: WidthType.DXA },
+          columnWidths: headerColumnWidths,
+          alignment: AlignmentType.CENTER,
+          layout: 'fixed',
+        })
+      : null;
     const approvalCell = (content, alignment = AlignmentType.CENTER) => new TableCell({
       width: { size: 4800, type: WidthType.DXA },
       margins: tableCellMargins,
@@ -356,11 +425,36 @@ export default function ReportExportActions({
       }),
     ];
     const children = [
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 240 },
-        children: [new TextRun({ text: title, bold: true, size: 28 })],
-      }),
+      ...(documentHeader
+        ? [
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { after: documentHeader.subtitle ? 240 : 360 },
+              children: [new TextRun({ text: documentHeader.title || title, bold: true, size: 32 })],
+            }),
+            ...(documentHeader.subtitle
+              ? [new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 360 },
+                  children: [new TextRun({ text: documentHeader.subtitle, size: 20 })],
+                })]
+              : []),
+            ...(documentHeader.metadataStyle === 'compact'
+              ? compactHeaderTable ? [compactHeaderTable] : []
+              : headerFields.map((field) => new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 60 },
+                  children: [
+                    new TextRun({ text: `${field.label}: `, bold: true, size: 22 }),
+                    new TextRun({ text: String(field.value || ''), bold: true, size: 22 }),
+                  ],
+                }))),
+          ]
+        : [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 240 },
+            children: [new TextRun({ text: title, bold: true, size: 28 })],
+          })]),
       ...preamble.map((line) => new Paragraph({
         alignment: AlignmentType.CENTER,
         children: [new TextRun({ text: line, size: 18 })],
@@ -372,14 +466,18 @@ export default function ReportExportActions({
         alignment: AlignmentType.CENTER,
         layout: 'fixed',
       }),
-      new Paragraph({ spacing: { before: 1080, after: 0 }, children: [] }),
-      new Table({
-        rows: approvalRows.map((cells) => new TableRow({ cantSplit: true, children: cells })),
-        width: { size: wordTableWidth, type: WidthType.DXA },
-        columnWidths: [4800, 4800, 4800],
-        alignment: AlignmentType.CENTER,
-        layout: 'fixed',
-      }),
+      ...(REPORT_APPROVAL_BLOCK_ENABLED
+        ? [
+            new Paragraph({ spacing: { before: 1080, after: 0 }, children: [] }),
+            new Table({
+              rows: approvalRows.map((cells) => new TableRow({ cantSplit: true, children: cells })),
+              width: { size: wordTableWidth, type: WidthType.DXA },
+              columnWidths: [4800, 4800, 4800],
+              alignment: AlignmentType.CENTER,
+              layout: 'fixed',
+            }),
+          ]
+        : []),
     ];
 
     const document = new Document({
@@ -411,7 +509,7 @@ export default function ReportExportActions({
       } else if (format === 'signed-pdf') {
         await onExportPdf(signatures, { preview: false });
       } else if (format === 'preview') {
-        await createSignedPdfPreview();
+        await createPdfPreview();
         setSignaturePreviewOpen(true);
       } else {
         await onExportPdf(signatures, { preview: false });
@@ -438,105 +536,118 @@ export default function ReportExportActions({
         <button
           type="button"
           onClick={() => void handleOpenEmail()}
-          disabled={busy || !allSignaturesAdded}
-          title={!allSignaturesAdded ? 'Add both signatures before emailing the signed report.' : 'Review and email the signed monthly report'}
+          disabled={busy || (REPORT_ESIGNATURES_ENABLED && !allSignaturesAdded)}
+          title={REPORT_ESIGNATURES_ENABLED && !allSignaturesAdded
+            ? 'Add both signatures before emailing the signed report.'
+            : 'Review and email the PDF'}
           className="ml-2 inline-flex items-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-[#FFF7FB] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Mail size={16} /> E-signed PDF &amp; Email
+          <Mail size={16} /> {REPORT_ESIGNATURES_ENABLED ? 'E-signed PDF & Email' : 'Send PDF to Email'}
         </button>
       )}
       {menuOpen && (
         <div className="absolute right-0 top-[calc(100%+8px)] z-[100] w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-[#E8DCEF] bg-white p-4 shadow-xl">
-        <input
-          ref={signatureInput}
-          type="file"
-          accept="image/png,image/jpeg"
-          className="hidden"
-          onChange={handleSignatureFile}
-        />
-        <div className="space-y-2">
-          <p className="text-center text-xs font-semibold uppercase tracking-wide text-gray-500">E-signature</p>
-          {signatureOptions.length ? (
-            <div className="grid grid-cols-2 gap-2">
-              {signatureOptions.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedSigner(option);
-                    signatureInput.current?.click();
-                  }}
-                  className="inline-flex min-h-12 w-full items-center justify-center gap-1 rounded-lg border border-[#E8DCEF] px-2 py-2 text-center text-xs font-semibold leading-tight text-gray-700 hover:bg-violet-50"
-                >
-                  <FileUp size={15} />
-                  {signatureSlots[option.id] ? `Change ${option.label}` : `Add ${option.label}`}
-                </button>
+          {REPORT_ESIGNATURES_ENABLED && (
+            <>
+              <input
+                ref={signatureInput}
+                type="file"
+                accept="image/png,image/jpeg"
+                className="hidden"
+                onChange={handleSignatureFile}
+              />
+              <div className="space-y-2">
+                <p className="text-center text-xs font-semibold uppercase tracking-wide text-gray-500">E-signature</p>
+                {signatureOptions.length ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {signatureOptions.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSigner(option);
+                          signatureInput.current?.click();
+                        }}
+                        className="inline-flex min-h-12 w-full items-center justify-center gap-1 rounded-lg border border-[#E8DCEF] px-2 py-2 text-center text-xs font-semibold leading-tight text-gray-700 hover:bg-violet-50"
+                      >
+                        <FileUp size={15} />
+                        {signatureSlots[option.id] ? `Change ${option.label}` : `Add ${option.label}`}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => signatureInput.current?.click()}
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-violet-50"
+                  >
+                    <FileUp size={16} />
+                    {signatures.length ? 'Change signature' : 'Add signature'}
+                  </button>
+                )}
+              </div>
+              {signatures.map((signature) => (
+                <div key={signature.signer?.id || 'signature'} className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+                  <img src={signature.dataUrl} alt={`${signature.signer?.label || 'E'} signature preview`} className="h-16 max-w-40 object-contain" />
+                  {signature.signer?.label && <span className="font-semibold">{signature.signer.label}</span>}
+                  <span className="text-emerald-700">Added</span>
+                  <button
+                    type="button"
+                    onClick={() => removeSignature(signature.signer?.id || 'signature')}
+                    aria-label={`Delete ${signature.signer?.label || 'e-signature'}`}
+                    title="Delete signature"
+                    className="ml-auto rounded-md p-1.5 text-red-600 transition hover:bg-red-50"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               ))}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => signatureInput.current?.click()}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-violet-50"
-            >
-              <FileUp size={16} />
-              {signatures.length ? 'Change signature' : 'Add signature'}
-            </button>
+            </>
           )}
-        </div>
-        <div className="mt-2 flex justify-center">
-          <button
-            type="button"
-            disabled={!allSignaturesAdded || busy}
-            onClick={() => void exportFiles('preview')}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-violet-200 px-3 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Eye size={16} /> Preview
-          </button>
-        </div>
-        {signatures.map((signature) => (
-          <div key={signature.signer?.id || 'signature'} className="mt-2 flex items-center gap-2 text-xs text-gray-500">
-            <img src={signature.dataUrl} alt={`${signature.signer?.label || 'E'} signature preview`} className="h-16 max-w-40 object-contain" />
-            {signature.signer?.label && <span className="font-semibold">{signature.signer.label}</span>}
-            <span className="text-emerald-700">Added</span>
+          <div className="flex justify-center">
             <button
               type="button"
-              onClick={() => removeSignature(signature.signer?.id || 'signature')}
-              aria-label={`Delete ${signature.signer?.label || 'e-signature'}`}
-              title="Delete signature"
-              className="ml-auto rounded-md p-1.5 text-red-600 transition hover:bg-red-50"
+              disabled={busy || (REPORT_ESIGNATURES_ENABLED && !allSignaturesAdded)}
+              onClick={() => void exportFiles('preview')}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-violet-200 px-3 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Trash2 size={16} />
+              <Eye size={16} /> Preview
             </button>
           </div>
-        ))}
-        <div className="mt-3 flex flex-col gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void exportFiles('pdf')}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#FFF7FB] disabled:opacity-50"
-          >
-            <FileDown size={16} /> Export PDF only
-          </button>
-          <button
-            type="button"
-            disabled={busy || !allSignaturesAdded}
-            onClick={() => void exportFiles('signed-pdf')}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#FFF7FB] disabled:opacity-50"
-          >
-            <FileDown size={16} /> {busy ? 'Exporting…' : 'E-sign & export PDF'}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !allSignaturesAdded}
-            onClick={() => void exportFiles('word')}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#FFF7FB] disabled:opacity-50"
-          >
-            <FileDown size={16} /> {busy ? 'Exporting…' : 'E-sign & export Word'}
-          </button>
-        </div>
-        {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
+          <div className="mt-3 flex flex-col gap-2">
+            {REPORT_ESIGNATURES_ENABLED ? (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void exportFiles('pdf')}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#FFF7FB] disabled:opacity-50"
+                >
+                  <FileDown size={16} /> Export PDF only
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !allSignaturesAdded}
+                  onClick={() => void exportFiles('signed-pdf')}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#FFF7FB] disabled:opacity-50"
+                >
+                  <FileDown size={16} /> {busy ? 'Exporting…' : 'E-sign & export PDF'}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void exportFiles('pdf')}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-[#FFF7FB] disabled:opacity-50"
+                >
+                  <FileDown size={16} /> {busy ? 'Exporting…' : 'Export PDF'}
+                </button>
+              </>
+            )}
+          </div>
+          {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
         </div>
       )}
       {signaturePreviewOpen && !emailModalOpen && signedPdfUrl && (
@@ -554,12 +665,16 @@ export default function ReportExportActions({
             className="w-full max-w-2xl rounded-2xl bg-white p-4 shadow-2xl sm:p-6"
             role="dialog"
             aria-modal="true"
-            aria-label="Signed document preview"
+            aria-label={REPORT_ESIGNATURES_ENABLED ? 'Signed document preview' : 'PDF preview'}
           >
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-bold text-slate-900">Signed document preview</h2>
-                <p className="mt-0.5 text-sm text-slate-500">{title} with uploaded signatures</p>
+                <h2 className="font-bold text-slate-900">
+                  {REPORT_ESIGNATURES_ENABLED ? 'Signed document preview' : 'PDF preview'}
+                </h2>
+                {REPORT_ESIGNATURES_ENABLED && (
+                  <p className="mt-0.5 text-sm text-slate-500">{title} with uploaded signatures</p>
+                )}
               </div>
               <button
                 type="button"
@@ -575,7 +690,7 @@ export default function ReportExportActions({
             </div>
             <div className="h-[75vh] overflow-hidden rounded-xl border border-slate-300 bg-slate-100">
               <iframe
-                title={`${title} signed PDF`}
+                title={`${title} PDF preview`}
                 src={signedPdfUrl}
                 className="h-full w-full"
               />
@@ -587,30 +702,31 @@ export default function ReportExportActions({
         <div
           className="fixed inset-0 z-[6000] flex items-center justify-center bg-slate-950/70 p-3 sm:p-5"
           role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) setEmailModalOpen(false);
-          }}
         >
           <section
             className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
             role="dialog"
             aria-modal="true"
-            aria-label="Review and email signed report"
+            aria-label="Review and email report"
           >
             <header className="flex items-center justify-between border-b px-5 py-4">
               <div>
-                <h2 className="font-bold text-slate-900">Review and email signed report</h2>
-                <p className="mt-1 text-sm text-slate-500">The signed PDF is attached. Review it before sending.</p>
+                <h2 className="font-bold text-slate-900">Review and email report</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {REPORT_ESIGNATURES_ENABLED
+                    ? 'The signed PDF is attached. Review it before sending.'
+                    : 'The PDF is attached. Review it before sending.'}
+                </p>
               </div>
-              <button
+              <CancelConfirmationButton
                 type="button"
-                onClick={() => setEmailModalOpen(false)}
+                onConfirm={() => setEmailModalOpen(false)}
                 disabled={busy}
                 aria-label="Close email dialog"
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
               >
                 <X size={20} />
-              </button>
+              </CancelConfirmationButton>
             </header>
             <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.2fr)]">
               <form id="monthly-report-email-form" onSubmit={(event) => void handleSendEmail(event)} className="space-y-4">
@@ -656,20 +772,20 @@ export default function ReportExportActions({
                 {emailSent && <p role="status" className="text-sm font-semibold text-emerald-700">Email sent successfully.</p>}
               </form>
               <div className="flex min-h-[50vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-                <p className="border-b bg-white px-3 py-2 text-sm font-semibold text-slate-700">Signed PDF preview</p>
+                <p className="border-b bg-white px-3 py-2 text-sm font-semibold text-slate-700">PDF preview</p>
                 {signedPdfUrl ? (
                   <iframe title={`${title} email attachment preview`} src={signedPdfUrl} className="min-h-[50vh] flex-1" />
                 ) : (
                   <div className="grid min-h-[50vh] flex-1 place-items-center text-sm text-slate-500">
-                    {error || 'Preparing signed PDF preview…'}
+                    {error || 'Preparing PDF preview…'}
                   </div>
                 )}
               </div>
             </div>
             <footer className="flex justify-end gap-2 border-t px-5 py-4">
-              <button type="button" onClick={() => setEmailModalOpen(false)} disabled={busy} className="rounded-lg border px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+              <CancelConfirmationButton type="button" onConfirm={() => setEmailModalOpen(false)} disabled={busy} className="rounded-lg border px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
                 Cancel
-              </button>
+              </CancelConfirmationButton>
               <button
                 type="submit"
                 form="monthly-report-email-form"

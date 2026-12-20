@@ -10,6 +10,32 @@ function recordDate(record) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+function parseCalendarDate(value) {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const text = String(value ?? '').trim();
+  const isoDate = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoDate) {
+    return new Date(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]));
+  }
+  const usDate = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (usDate) {
+    return new Date(Number(usDate[3]), Number(usDate[1]) - 1, Number(usDate[2]));
+  }
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function countUniqueRecordsByMonth(records, year, getDate, getIdentity) {
+  const monthSets = Array.from({ length: 12 }, () => new Set());
+  records.forEach((record, index) => {
+    const date = parseCalendarDate(getDate(record));
+    if (!date || date.getFullYear() !== Number(year)) return;
+    const identity = getIdentity(record, index);
+    monthSets[date.getMonth()].add(String(identity ?? index));
+  });
+  return monthSets.map((monthRecords) => monthRecords.size);
+}
+
 export function calculateMonthlyTrend(records, now = new Date()) {
   const currentStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const currentEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);

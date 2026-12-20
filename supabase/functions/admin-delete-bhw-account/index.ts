@@ -34,6 +34,14 @@ const isRequestId = (value: unknown) =>
   (typeof value === 'string' && value.trim().length > 0 && value.length <= 128) ||
   (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 
+const isAuthUserNotFound = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : '';
+  const message = 'message' in error && typeof error.message === 'string' ? error.message.toLowerCase() : '';
+  return code === 'user_not_found' ||
+    ('status' in error && error.status === 404 && message.includes('user not found'));
+};
+
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed.' });
@@ -196,15 +204,34 @@ Deno.serve(async (request: Request) => {
 
     const { error: deleteUserError } = await adminClient.auth.admin.deleteUser(deletionRequest.user_id);
     if (deleteUserError) {
-      if (allowedEmail) {
-        const { error: restoreAllowlistError } = await adminClient
-          .from('allowed_emails')
-          .insert({ email: allowedEmail.email });
-        if (restoreAllowlistError) {
-          console.error('Could not restore the BHW email allowlist entry after deletion failed:', restoreAllowlistError);
+      if (isAuthUserNotFound(deleteUserError)) {
+        console.warn('BHW Auth user was already missing; removing its orphaned profile and completing deletion.');
+        const { error: orphanProfileError } = await adminClient
+          .from('profiles')
+          .delete()
+          .eq('id', deletionRequest.user_id);
+        if (orphanProfileError) {
+          if (allowedEmail) {
+            const { error: restoreAllowlistError } = await adminClient
+              .from('allowed_emails')
+              .insert({ email: allowedEmail.email });
+            if (restoreAllowlistError) {
+              console.error('Could not restore the BHW email allowlist entry after profile cleanup failed:', restoreAllowlistError);
+            }
+          }
+          throw orphanProfileError;
         }
+      } else {
+        if (allowedEmail) {
+          const { error: restoreAllowlistError } = await adminClient
+            .from('allowed_emails')
+            .insert({ email: allowedEmail.email });
+          if (restoreAllowlistError) {
+            console.error('Could not restore the BHW email allowlist entry after deletion failed:', restoreAllowlistError);
+          }
+        }
+        throw deleteUserError;
       }
-      throw deleteUserError;
     }
 
     const { error: completeError } = await adminClient

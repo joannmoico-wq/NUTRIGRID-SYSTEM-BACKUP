@@ -53,12 +53,17 @@ const EXCLUDED_IMPORT_FIELDS = new Set([
 
 const IMPORT_COLUMN_ALIASES = {
   residents: {
+    purok: 'purok',
     head: 'household_head',
     'household head': 'household_head',
+    householdhead: 'household_head',
     members: 'total_members',
     'last visit': 'visit_date',
+    lastvisit: 'visit_date',
     'visit date': 'visit_date',
+    visitdate: 'visit_date',
     'date of visit': 'visit_date',
+    dateofvisit: 'visit_date',
     notes: 'notes',
     note: 'notes',
   },
@@ -143,6 +148,35 @@ const IMPORT_COLUMN_ALIASES = {
     remarks: 'remarks',
   },
 };
+
+export function detectImportedRecordCategory(rows) {
+  const fields = new Set(
+    rows.flatMap((row) =>
+      Object.keys(row).map((field) =>
+        String(field).replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+      )
+    )
+  );
+  const hasAny = (...names) => names.some((name) => fields.has(name));
+
+  if (
+    hasAny('householdhead', 'head') &&
+    hasAny('totalmembers', 'members', 'numberofmembers')
+  ) return 'residents';
+  if (hasAny('datedelivered', 'dateofdelivery', 'postpartumvitamina')) return 'lactatingwoman';
+  if (hasAny('expecteddateofdelivery', 'edd', 'lmp')) return 'pregnantwoman';
+  if (hasAny('feeding1week', '1linggo', '1week') && hasAny('mothername', 'nanay')) {
+    return 'infantfeeding';
+  }
+  if (hasAny('birthweight', 'weightkg', 'wa') && hasAny('dow', 'dateofweighing')) {
+    return 'monthlynatal';
+  }
+  if (hasAny('totalhh', 'totalhouseholds', 'malecount') &&
+    hasAny('totalfamilies', 'femalecount')) {
+    return 'environmental';
+  }
+  return null;
+}
 
 export function exportRecordsToExcel(records, fileName) {
   const omitStatus = records.every((record) =>

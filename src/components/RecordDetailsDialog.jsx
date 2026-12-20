@@ -626,7 +626,6 @@ const BUILDERS = {
       leftTitle: 'Beneficiary profile',
       left: [
         ['Mother / guardian', raw.mother_name],
-        ['Contact number', raw.contact_number],
       ],
       rightTitle: 'Feeding summary',
       right: [

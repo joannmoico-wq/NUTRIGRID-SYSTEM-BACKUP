@@ -1,7 +1,7 @@
 // Authentication is delegated to the Supabase callbacks supplied by the parent.
 
 import React, { useEffect, useState } from "react";
-import ForgotPassword from "./ForgotPassword";
+import ForgotPassword, { isPasswordRecoveryUrl } from "./ForgotPassword";
 import { supabase } from "../utils/supabaseClient";
 import { Lock, Mail } from "lucide-react";
 
@@ -67,31 +67,37 @@ const ACCOUNT_STYLES = `
 .account-dialog { font-family: "DM Sans", Arial, sans-serif; color: var(--foreground); }
 .account-reveal svg { width: 16px; height: 16px; }
 .account-dialog-mark svg { width: 24px; height: 24px; }
-.account-page { box-sizing: border-box; background: var(--background); color: var(--foreground); font-family: "DM Sans", Arial, sans-serif; letter-spacing: 0; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: max(12px, env(safe-area-inset-top, 0px)) 12px max(12px, env(safe-area-inset-bottom, 0px)); }
-.account-card { width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--border); border-radius: 28px; padding: 32px 30px 26px; box-shadow: var(--account-shadow); }
+.account-page { box-sizing: border-box; background: var(--background) url("/pink-login-background.svg") center / cover no-repeat; color: var(--foreground); font-family: "DM Sans", Arial, sans-serif; letter-spacing: 0; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: max(20px, env(safe-area-inset-top, 0px)) 16px max(20px, env(safe-area-inset-bottom, 0px)); }
+.account-shell { width: 100%; max-width: 620px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.account-brand { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.account-brand-logo { display: block; width: 228px; height: 228px; object-fit: contain; }
+.account-brand-subtitle { margin: 11px 0 0; color: #d32b80; font-size: 15px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.account-card { width: 100%; max-width: 620px; background: rgba(255, 255, 255, .96); border: 1px solid rgba(255, 255, 255, .9); border-radius: 32px; padding: 34px 34px 30px; box-shadow: 0 24px 70px rgba(150, 43, 107, .2); }
 .account-header { text-align: center; }
-.account-header h1 { font-size: 30px; line-height: 1.25; font-weight: 700; margin: 0 0 18px; }
-.account-logo { width: 112px; height: 112px; border-radius: 25px; margin: 0 auto 14px; }
-.account-subtitle { font-size: 14px; color: var(--muted-foreground); margin: 0 0 24px; }
-.account-form { display: flex; flex-direction: column; gap: 17px; }
-.account-field label { display: block; font-size: 14px; font-weight: 600; margin: 0 0 8px 3px; }
+.account-header h1 { color: #21102e; font-size: 30px; line-height: 1.25; font-weight: 800; margin: 0 0 26px; text-transform: uppercase; }
+.account-form { display: flex; flex-direction: column; gap: 18px; }
+.account-field label { display: block; font-size: 16px; font-weight: 600; margin: 0 0 9px 3px; }
 .account-input-wrap { position: relative; }
 .account-icon-wrap { position: relative; }
-.account-field-icon { position: absolute; left: 17px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted-foreground); pointer-events: none; }
-.account-input { width: 100%; height: 50px; border: 1px solid transparent; background: var(--secondary); border-radius: 25px; padding: 0 19px; color: var(--foreground); font-family: inherit; font-size: 15px; outline: none; transition: border-color 150ms; }
-.account-input.account-input-with-icon { padding-left: 46px; }
-.account-input::placeholder { color: var(--muted-foreground); }
-.account-input:focus { border-color: var(--ring); }
+.account-field-icon { position: absolute; left: 19px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: #858494; pointer-events: none; }
+.account-input { width: 100%; height: 62px; border: 1px solid #e9c5d9; background: #fff1f8; border-radius: 16px; padding: 0 20px; color: var(--foreground); font-family: inherit; font-size: 16px; outline: none; transition: border-color 150ms, box-shadow 150ms; }
+.account-input.account-input-with-icon { padding-left: 54px; }
+.account-input::placeholder { color: #888697; text-transform: none; }
+.account-input:focus { border-color: #dc4a9b; background: #fff7fb; box-shadow: 0 0 0 3px rgba(220, 74, 155, .14); }
+.account-input:-webkit-autofill,
+.account-input:-webkit-autofill:hover,
+.account-input:-webkit-autofill:focus,
+.account-input:-webkit-autofill:active { -webkit-box-shadow: 0 0 0 1000px #fff1f8 inset !important; -webkit-text-fill-color: var(--foreground) !important; caret-color: var(--foreground); }
 .account-input[aria-invalid="true"] { border-color: var(--destructive); }
-.account-password { padding-right: 52px; }
-.account-reveal { position: absolute; right: 8px; top: 5px; height: 37px; width: 37px; padding: 0; border-radius: 50%; color: var(--muted-foreground); background: transparent; }
-.account-reveal:hover { color: var(--foreground); background: var(--accent); }
-.account-submit { border-radius: 26px; min-height: 52px; width: 100%; background: var(--primary); color: var(--primary-foreground); font-size: 16px; font-weight: 600; }
-.account-submit:hover { background: var(--foreground); }
+.account-password { padding-right: 58px; }
+.account-reveal { position: absolute; right: 9px; top: 9px; height: 44px; width: 44px; padding: 0; border-radius: 50%; color: #858494; background: transparent; }
+.account-reveal:hover { color: var(--foreground); background: #fff0f8; }
+.account-submit { border-radius: 32px; min-height: 62px; width: 100%; background: linear-gradient(110deg, #401a36, #58203f); color: var(--primary-foreground); font-size: 17px; font-weight: 700; text-transform: none; box-shadow: 0 8px 18px rgba(64, 26, 54, .16); }
+.account-submit:hover { background: linear-gradient(110deg, #562047, #702653); }
 .account-switch { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; margin: 22px 0 0; font-size: 14px; color: var(--muted-foreground); }
 .account-text-button { color: var(--brand); background: transparent; height: auto; padding: 4px 2px; font-size: inherit; font-weight: 700; }
 .account-text-button:hover { text-decoration: underline; }
-.account-forgot-password { align-self: flex-end; margin-top: -10px; padding: 0; background: transparent; color: #2563eb; font-size: 13px; }
+.account-forgot-password { align-self: flex-end; margin-top: -8px; padding: 0; background: transparent; color: #2563eb; font-size: 15px; text-transform: none; }
 .account-forgot-password:hover { text-decoration: underline; }
 .account-error { color: var(--destructive); font-size: 12px; margin: -3px 3px 0; }
 .account-dialog-overlay { position: fixed; inset: 0; z-index: 50; background: var(--overlay); backdrop-filter: blur(3px); }
@@ -99,10 +105,13 @@ const ACCOUNT_STYLES = `
 .account-dialog-mark { width: 48px; height: 48px; display: grid; place-items: center; margin: 0 auto 18px; border-radius: 50%; background: var(--secondary); color: var(--brand); }
 .account-dialog-title { font-size: 21px; font-weight: 700; margin: 0 0 12px; }
 .account-dialog-description { font-size: 14px; line-height: 1.6; color: var(--muted-foreground); margin: 0 0 22px; }
-.account-page :is(h1, label, button, .account-switch) { text-transform: uppercase; }
-.account-input::placeholder { text-transform: uppercase; }
 @media (max-width: 480px) {
-  .account-card { padding: 28px 22px 24px; }
+  .account-page { padding-left: 14px; padding-right: 14px; }
+  .account-shell { gap: 16px; }
+  .account-brand-logo { width: 176px; height: 176px; }
+  .account-brand-subtitle { margin-top: 8px; font-size: 12px; }
+  .account-card { padding: 30px 24px 26px; border-radius: 28px; }
+  .account-header h1 { font-size: 27px; margin-bottom: 22px; }
 }
 @media (max-height: 720px) {
   .account-page { justify-content: flex-start; }
@@ -137,7 +146,7 @@ function Button({ variant = "account", className = "", children, ...props }) {
 }
 
 function SignInPage({ onSignIn, timeoutMessage = '' }) {
-  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(isPasswordRecoveryUrl);
   const [fields, setFields] = useState({
     contact: "",
     password: "",
@@ -193,96 +202,100 @@ function SignInPage({ onSignIn, timeoutMessage = '' }) {
   return (
     <main className="account-page">
       <style>{ACCOUNT_STYLES}</style>
-      <section className="account-card" aria-label="Log in">
-        <header className="account-header">
-          <h1>Welcome Back</h1>
+      <div className="account-shell">
+        <header className="account-brand">
           <img
-            className="account-logo"
-            src="/icon-192.png"
+            className="account-brand-logo"
+            src="/nutrigrid-login-logo.png"
             alt="NutriGrid"
-            width="104"
-            height="104"
+            width="228"
+            height="228"
           />
-          <p className="account-subtitle">Good to see you again.</p>
+          <p className="account-brand-subtitle">Nutrition &amp; Community Care</p>
         </header>
-        {timeoutMessage && (
-          <p
-            role="status"
-            style={{
-              margin: '0 24px 16px',
-              borderRadius: 12,
-              background: '#fff7ed',
-              padding: '12px 14px',
-              color: '#9a3412',
-              fontSize: 13,
-            }}
-          >
-            {timeoutMessage}
-          </p>
-        )}
-        <form className="account-form" onSubmit={submit} noValidate>
-          <div className="account-field">
-            <label htmlFor="contact">Email address</label>
-            <div className="account-icon-wrap">
-              <Mail className="account-field-icon" aria-hidden="true" />
-              <input
-                className="account-input account-input-with-icon"
-                id="contact"
-                type="email"
-                autoComplete="username"
-                placeholder="Email address"
-                maxLength={255}
-                value={fields.contact}
-                onChange={(e) => update("contact", e.target.value)}
-                aria-required="true"
-                aria-invalid={!!error && !fields.contact.trim()}
-              />
-            </div>
-          </div>
-          <div className="account-field">
-            <label htmlFor="password">Password</label>
-            <div className="account-input-wrap">
-              <Lock className="account-field-icon" aria-hidden="true" />
-              <input
-                className="account-input account-password account-input-with-icon"
-                id="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                maxLength={128}
-                value={fields.password}
-                onChange={(e) => update("password", e.target.value)}
-                aria-required="true"
-                aria-invalid={!!error && !fields.password.trim()}
-              />
-              <Button
-                variant="reveal"
-                type="button"
-                title={showPassword ? "Hide password" : "Show password"}
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </Button>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="account-forgot-password"
-            onClick={() => setShowForgotPassword(true)}
-          >
-            forgot password?
-          </button>
-          {error && (
-            <p className="account-error" role="alert">
-              {error}
+        <section className="account-card" aria-label="Log in">
+          <header className="account-header">
+            <h1>Welcome Back!</h1>
+          </header>
+          {timeoutMessage && (
+            <p
+              role="status"
+              style={{
+                margin: '0 0 18px',
+                borderRadius: 12,
+                background: '#fff0f8',
+                padding: '12px 14px',
+                color: '#8f245e',
+                fontSize: 13,
+              }}
+            >
+              {timeoutMessage}
             </p>
           )}
-          <Button variant="account" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Please wait..." : "Log in"}
-          </Button>
-        </form>
-      </section>
+          <form className="account-form" onSubmit={submit} noValidate>
+            <div className="account-field">
+              <label htmlFor="contact">Email</label>
+              <div className="account-icon-wrap">
+                <Mail className="account-field-icon" aria-hidden="true" />
+                <input
+                  className="account-input account-input-with-icon"
+                  id="contact"
+                  type="email"
+                  autoComplete="username"
+                  placeholder="Enter your email"
+                  maxLength={255}
+                  value={fields.contact}
+                  onChange={(e) => update("contact", e.target.value)}
+                  aria-required="true"
+                  aria-invalid={!!error && !fields.contact.trim()}
+                />
+              </div>
+            </div>
+            <div className="account-field">
+              <label htmlFor="password">Password</label>
+              <div className="account-input-wrap">
+                <Lock className="account-field-icon" aria-hidden="true" />
+                <input
+                  className="account-input account-password account-input-with-icon"
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  maxLength={128}
+                  value={fields.password}
+                  onChange={(e) => update("password", e.target.value)}
+                  aria-required="true"
+                  aria-invalid={!!error && !fields.password.trim()}
+                />
+                <Button
+                  variant="reveal"
+                  type="button"
+                  title={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? <EyeOff /> : <Eye />}
+                </Button>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="account-forgot-password"
+              onClick={() => setShowForgotPassword(true)}
+            >
+              Forgot password?
+            </button>
+            {error && (
+              <p className="account-error" role="alert">
+                {error}
+              </p>
+            )}
+            <Button variant="account" type="submit" disabled={isSubmitting}>
+              {isSubmitting ? "Please wait..." : "Sign in"}
+            </Button>
+          </form>
+        </section>
+      </div>
     </main>
   );
 }

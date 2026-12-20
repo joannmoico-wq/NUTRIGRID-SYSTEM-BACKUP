@@ -10,6 +10,7 @@ export default function ConfirmActionDialog({
   alternateConfirmLabel,
   cancelLabel = 'Cancel',
   showCancel = true,
+  zIndexClassName = 'z-[4000]',
   destructive = false,
   busy = false,
   onConfirm,
@@ -26,7 +27,7 @@ export default function ConfirmActionDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[4000] flex items-center justify-center bg-black/55 p-4"
+      className={`fixed inset-0 ${zIndexClassName} flex items-center justify-center bg-black/55 p-4`}
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onCancel();
@@ -55,7 +56,7 @@ export default function ConfirmActionDialog({
           </span>
           <div>
             <h2 id="confirm-action-title" className="font-bold text-gray-900">{title}</h2>
-            <p className="mt-1 text-sm leading-5 text-gray-600">{message}</p>
+            {message && <p className="mt-1 text-sm leading-5 text-gray-600">{message}</p>}
           </div>
         </div>
         <div className={`mt-5 flex justify-end gap-2 ${alternateConfirmLabel ? 'flex-wrap min-[560px]:flex-nowrap' : 'flex-nowrap'}`}>

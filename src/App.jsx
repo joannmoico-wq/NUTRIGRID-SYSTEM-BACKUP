@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import React, { useEffect } from 'react'
 import MobileFieldApp from './components/NutriGrid_Mobile_Complete'
 import { initializeLocalDatabase } from './utils/bnsStorage'
 

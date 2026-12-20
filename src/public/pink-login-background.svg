@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fffafd"/>
+      <stop offset=".52" stop-color="#ffe8f5"/>
+      <stop offset="1" stop-color="#f8a9d8"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff9fd"/>
+      <stop offset=".52" stop-color="#ffeaf6"/>
+      <stop offset="1" stop-color="#f8d3e9"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".2" cy=".1" r=".95">
+      <stop offset="0" stop-color="#fff" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1440" height="900" fill="url(#background)"/>
+  <rect width="1440" height="900" fill="url(#glow)"/>
+  <path d="M0 0h1440v180c-220 0-327 75-523 56C694 212 555 151 338 170 184 184 88 224 0 250Z" fill="url(#wave)" opacity=".72"/>
+  <path d="M0 740c246-16 434-48 635-117 185-63 302-147 478-156 112-6 202 20 327 1v432H0Z" fill="#fff3fa" opacity=".8"/>
+  <path d="M0 808c238-23 427-53 644-112 190-51 329-119 497-129 100-6 192 11 299-9v342H0Z" fill="#f8b9df" opacity=".57"/>
+  <path d="M0 866c246-24 485-49 694-103 191-49 296-87 448-95 110-6 207 8 298-12v244H0Z" fill="#f49ed1" opacity=".48"/>
+</svg>

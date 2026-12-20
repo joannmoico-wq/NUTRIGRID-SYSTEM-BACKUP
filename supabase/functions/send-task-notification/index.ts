@@ -108,7 +108,15 @@ Deno.serve(async (request) => {
     global: { headers: { Authorization: `Bearer ${jwt}` } },
   });
   const { data: { user }, error: authError } = await authClient.auth.getUser(jwt);
-  if (authError || !user) return jsonResponse({ error: 'The admin session is invalid.' }, 401);
+  if (authError || !user) {
+    console.error('Could not verify the task-notification session with the configured Supabase project:', {
+      code: authError?.code,
+      message: authError?.message,
+    });
+    return jsonResponse({
+      error: 'The push-notification service could not verify your admin session. Sign out and back in; if this persists, check that the deployed app and Edge Function use the same Supabase project.',
+    }, 401);
+  }
 
   let body: { task_id?: string; notification_type?: string };
   try {

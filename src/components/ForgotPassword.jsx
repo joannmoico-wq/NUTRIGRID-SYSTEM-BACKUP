@@ -1,8 +1,54 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
 import { ChevronLeft, CheckCircle2 } from 'lucide-react';
+import {
+  hasVerifiedPasswordRecoveryLink,
+  isValidPasswordRecoveryCode,
+  isPasswordRecoveryUrl as hasPasswordRecoveryUrl,
+} from '../utils/passwordRecovery';
+
+export { isPasswordRecoveryUrl } from '../utils/passwordRecovery';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RECOVERY_EMAIL_STORAGE_KEY = 'nutrigrid_password_recovery_email';
+const RECOVERY_EMAIL_MAX_AGE_MS = 60 * 60 * 1000;
+
+function readRecoveryEmail() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECOVERY_EMAIL_STORAGE_KEY) || 'null');
+    const age = Date.now() - saved?.savedAt;
+    if (
+      typeof saved?.email === 'string' &&
+      EMAIL_PATTERN.test(saved.email) &&
+      Number.isFinite(age) &&
+      age >= 0 &&
+      age < RECOVERY_EMAIL_MAX_AGE_MS
+    ) return saved.email;
+    localStorage.removeItem(RECOVERY_EMAIL_STORAGE_KEY);
+  } catch (error) {
+    console.warn('Could not restore the password recovery email:', error);
+  }
+  return '';
+}
+
+function saveRecoveryEmail(email) {
+  try {
+    localStorage.setItem(
+      RECOVERY_EMAIL_STORAGE_KEY,
+      JSON.stringify({ email, savedAt: Date.now() })
+    );
+  } catch (error) {
+    console.warn('Could not save the password recovery email:', error);
+  }
+}
+
+function clearRecoveryEmail() {
+  try {
+    localStorage.removeItem(RECOVERY_EMAIL_STORAGE_KEY);
+  } catch (error) {
+    console.warn('Could not clear the password recovery email:', error);
+  }
+}
 
 const PINK = '#f08c8c';
 const BUTTON_PINK = '#f09a9a';
@@ -85,18 +131,19 @@ const FieldBox = ({ label, ...inputProps }) => (
 );
 
 export default function ForgotPassword({ onBack, onDone, initialEmail = '' }) {
-  const [step, setStep] = useState('email'); // email | link-sent | reset | done
-  const [email, setEmail] = useState(initialEmail);
+  const [step, setStep] = useState(() => {
+    if (!hasPasswordRecoveryUrl()) return 'email';
+    return hasVerifiedPasswordRecoveryLink() ? 'reset' : 'verify-code';
+  });
+  const [email, setEmail] = useState(() => initialEmail || readRecoveryEmail());
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [sentTo, setSentTo] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const recoveryLink = `${window.location.hash}${window.location.search}`.includes('type=recovery') ||
-      window.location.hash.includes('access_token=');
-    if (recoveryLink) setStep('reset');
-
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') setStep('reset');
     });
@@ -113,7 +160,7 @@ export default function ForgotPassword({ onBack, onDone, initialEmail = '' }) {
     setBusy(true);
     setMessage('');
     const { error } = await supabase.auth.resetPasswordForEmail(address, {
-      redirectTo: window.location.origin,
+      redirectTo: `${window.location.origin}${window.location.pathname}?password_recovery=1`,
     });
     setBusy(false);
     if (error) {
@@ -121,7 +168,41 @@ export default function ForgotPassword({ onBack, onDone, initialEmail = '' }) {
       return;
     }
     setEmail(address);
-    setStep('link-sent');
+    setSentTo(address);
+    saveRecoveryEmail(address);
+    setRecoveryCode('');
+    setStep('code-sent');
+  };
+
+  const verifyRecoveryCode = async (e) => {
+    e.preventDefault();
+    const address = email.trim().toLowerCase();
+    const token = recoveryCode.trim();
+    if (!EMAIL_PATTERN.test(address)) {
+      setMessage('Enter the email address that received the recovery code.');
+      return;
+    }
+    if (!isValidPasswordRecoveryCode(token)) {
+      setMessage('Enter the full code from your email (6-10 digits).');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    const { error } = await supabase.auth.verifyOtp({
+      email: address,
+      token,
+      type: 'recovery',
+    });
+    setBusy(false);
+    if (error) {
+      setMessage(/token has expired|token is invalid|otp_expired/i.test(error.message)
+        ? 'This code is invalid, expired or already used. Enter the full code from your latest email or request a new one.'
+        : error.message);
+      return;
+    }
+    setEmail(address);
+    setRecoveryCode('');
+    setStep('reset');
   };
 
   const savePassword = async (e) => {
@@ -142,7 +223,9 @@ export default function ForgotPassword({ onBack, onDone, initialEmail = '' }) {
       setMessage(error.message);
       return;
     }
+    window.history.replaceState({}, document.title, window.location.pathname);
     await supabase.auth.signOut();
+    clearRecoveryEmail();
     setStep('done');
   };
 
@@ -154,14 +237,20 @@ export default function ForgotPassword({ onBack, onDone, initialEmail = '' }) {
       <div className="flex h-[600px] w-full max-w-xs flex-col rounded-[2.5rem] bg-white p-6 shadow-xl ring-1 ring-slate-200">
         {step === 'email' && (
           <form onSubmit={sendResetLink} className="flex flex-1 flex-col">
-            <Header title="Forgot Password" onBack={onBack} />
+            <Header
+              title="Forgot Password"
+              onBack={() => {
+                clearRecoveryEmail();
+                onBack();
+              }}
+            />
             <IconCircle>
               <LockIcon badge="question" />
             </IconCircle>
             <p className="mt-8 text-center text-sm leading-relaxed text-slate-800">
               Please Enter Your Email Address To
               <br />
-              Receive a password reset link.
+              Receive a recovery code and link.
             </p>
             <div className="mt-8">
               <FieldBox
@@ -182,24 +271,82 @@ export default function ForgotPassword({ onBack, onDone, initialEmail = '' }) {
           </form>
         )}
 
-        {step === 'link-sent' && (
+        {step === 'code-sent' && (
           <div className="flex flex-1 flex-col">
             <Header title="Check Your Email" onBack={() => setStep('email')} />
             <IconCircle>
               <MailIcon />
             </IconCircle>
             <p className="mt-8 text-center text-sm leading-relaxed text-slate-800">
-              Open the password reset link sent to
+              A recovery code and link were sent to
               <br />
-              {email}
+              {sentTo}
             </p>
             <Message />
-            <div className="mt-auto space-y-4">
-              <PinkButton type="button" onClick={() => setStep('email')}>
-                Send Again
+            <div className="mt-auto">
+              <PinkButton
+                type="button"
+                onClick={() => void sendResetLink()}
+                disabled={busy}
+              >
+                {busy ? 'Sending...' : 'Resend code'}
               </PinkButton>
             </div>
           </div>
+        )}
+
+        {step === 'verify-code' && (
+          <form onSubmit={verifyRecoveryCode} className="flex flex-1 flex-col">
+            <Header title="Enter Recovery Code" onBack={() => setStep('email')} />
+            <IconCircle>
+              <MailIcon />
+            </IconCircle>
+            <p className="mt-6 text-center text-sm leading-relaxed text-slate-800">
+              {email
+                ? `Enter the recovery code sent to ${email}.`
+                : 'Enter your email and recovery code from the email.'}
+            </p>
+            <div className="mt-6 space-y-4">
+              {!email && (
+                <FieldBox
+                  label="Email Address"
+                  type="email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  required
+                />
+              )}
+              <FieldBox
+                label="Recovery Code"
+                type="text"
+                placeholder="Enter code"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={10}
+                pattern="\d{6,10}"
+                required
+              />
+            </div>
+            <Message />
+            <div className="mt-auto space-y-3">
+              <PinkButton type="submit" disabled={busy}>
+                {busy ? 'Verifying...' : 'Verify Code'}
+              </PinkButton>
+              <button
+                type="button"
+                onClick={() => void sendResetLink()}
+                disabled={busy || !EMAIL_PATTERN.test(email.trim())}
+                className="w-full text-center text-xs underline disabled:opacity-50"
+                style={{ color: PINK }}
+              >
+                Resend code
+              </button>
+            </div>
+          </form>
         )}
 
         {step === 'reset' && (

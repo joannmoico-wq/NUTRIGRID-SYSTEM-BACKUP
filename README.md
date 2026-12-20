@@ -175,6 +175,30 @@ configured as server secrets. Set `REPORT_EMAIL_ALLOWED_ORIGINS` to the exact
 frontend origin(s), and set `VITE_REPORT_EMAIL_API_URL` at frontend build time to
 `https://<api-host>/api/reports/email`. Static hosting alone cannot run the SMTP API.
 
+## BHW welcome email setup
+
+Creating a BHW account sends its temporary password and NutriGrid sign-in/install link
+through the `create-bhw-account` Supabase Edge Function using Mailjet.
+
+1. In Mailjet, create an API key and verify the sender email address or domain you
+   plan to send from.
+2. In the Supabase Dashboard, open **Edge Functions → Secrets** and add:
+   - `MAILJET_API_KEY` — the Mailjet API key
+   - `MAILJET_SECRET_KEY` — the matching Mailjet secret key
+   - `EMAIL_FROM_ADDRESS` — the verified sender email address
+   - `NUTRIGRID_APP_URL` — optional HTTPS origin override; defaults to
+     `https://nutrigridsystem.vercel.app`
+3. From the repository root, deploy the function:
+   `supabase functions deploy create-bhw-account --project-ref <PROJECT_REF>`
+4. Create a test BHW account using an email address you can access and confirm the
+   welcome message arrives.
+
+BHW account email addresses must end in `@gmail.com`.
+
+Keep both Mailjet keys in Supabase Edge Function secrets only; never put them in
+frontend code or commit them to the repository. Account creation is rolled back if
+the welcome email cannot be sent.
+
 ## Record edit activity logs
 
 Run `supabase-record-activity-logs.sql` in the Supabase SQL Editor to enable the

@@ -38,9 +38,34 @@ Deno.serve(async (request: Request) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const mailjetApiKey = Deno.env.get('MAILJET_API_KEY');
+  const mailjetSecretKey = Deno.env.get('MAILJET_SECRET_KEY');
+  const fromAddress = Deno.env.get('EMAIL_FROM_ADDRESS');
+  const configuredAppUrl = Deno.env.get('NUTRIGRID_APP_URL') || 'https://nutrigridsystem.vercel.app';
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
     console.error('Missing Supabase environment variables for BHW account creation.');
     return jsonResponse(500, { error: 'BHW account creation is not configured on the server.' });
+  }
+  if (!mailjetApiKey || !mailjetSecretKey || !fromAddress) {
+    return jsonResponse(503, {
+      error: 'BHW welcome email is not configured. Set MAILJET_API_KEY, MAILJET_SECRET_KEY, and EMAIL_FROM_ADDRESS.',
+    });
+  }
+  let appUrl: string;
+  try {
+    const parsedAppUrl = new URL(configuredAppUrl);
+    if (
+      parsedAppUrl.username ||
+      parsedAppUrl.password ||
+      (parsedAppUrl.protocol !== 'https:' &&
+        parsedAppUrl.hostname !== 'localhost' &&
+        parsedAppUrl.hostname !== '127.0.0.1')
+    ) {
+      throw new Error('Invalid application URL.');
+    }
+    appUrl = parsedAppUrl.origin;
+  } catch {
+    return jsonResponse(500, { error: 'The NutriGrid app URL is invalid. Configure NUTRIGRID_APP_URL.' });
   }
 
   const callerClient = createClient(supabaseUrl, anonKey, {
@@ -51,6 +76,8 @@ Deno.serve(async (request: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   let createdAuthUserId: string | null = null;
+  let insertedAllowlist = false;
+  let insertedAllowlistEmail = '';
 
   try {
     const token = authorization.slice('Bearer '.length);
@@ -86,8 +113,8 @@ Deno.serve(async (request: Request) => {
     const assignedPurok = String(payload.assigned_purok || '');
 
     if (!fullName) return jsonResponse(400, { error: 'Full name is required.' });
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return jsonResponse(400, { error: 'Enter a valid email address.' });
+    if (!/^[^\s@]+@gmail\.com$/.test(email)) {
+      return jsonResponse(400, { error: 'Enter a valid Gmail address ending in @gmail.com.' });
     }
     if (!/^bhw\.[a-z0-9._-]{2,}$/.test(username)) {
       return jsonResponse(400, { error: 'Username must start with "bhw." followed by at least 2 characters.' });
@@ -135,6 +162,63 @@ Deno.serve(async (request: Request) => {
         .from('allowed_emails')
         .insert({ email });
       if (allowlistInsertError) throw allowlistInsertError;
+      insertedAllowlist = true;
+      insertedAllowlistEmail = email;
+    }
+
+    const htmlEntities: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+    };
+    const escapeHtml = (value: string) =>
+      value.replace(/[&<>"']/g, (character) => htmlEntities[character] || character);
+    const safeName = escapeHtml(fullName);
+    const safePassword = escapeHtml(password);
+    const safeAppUrl = escapeHtml(appUrl);
+    const emailResponse = await fetch('https://api.mailjet.com/v3.1/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${btoa(`${mailjetApiKey}:${mailjetSecretKey}`)}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        Messages: [{
+          From: { Email: fromAddress, Name: 'NutriGrid' },
+          To: [{ Email: email, Name: fullName }],
+          Subject: 'Welcome to NutriGrid — Your BHW Account Is Ready',
+          TextPart: [
+            `Hi ${fullName},`,
+            '',
+            'Welcome to NutriGrid! Your BHW account is now ready.',
+            '',
+            `Your temporary password is: ${password}`,
+            '',
+            'This is just temporary and you can change your password anytime after signing in.',
+            '',
+            'Here is the link to NutriGrid—you can install it on your device:',
+            appUrl,
+            '',
+            'Sign in to start your new visit!',
+          ].join('\n'),
+          HTMLPart: `<p>Hi ${safeName},</p>
+            <p>Welcome to NutriGrid! Your BHW account is now ready.</p>
+            <p>Your temporary password is: ${safePassword}</p>
+            <p>This is just temporary and you can change your password anytime after signing in.</p>
+            <p>Here is the link to NutriGrid—you can install it on your device:<br>
+              <a href="${safeAppUrl}">${safeAppUrl}</a>
+            </p>
+            <p>Sign in to start your new visit!</p>`,
+        }],
+      }),
+    });
+    const emailResult = await emailResponse.json() as { Messages?: Array<{ Status?: string }> };
+    const emailStatus = emailResult.Messages?.[0]?.Status;
+    if (!emailResponse.ok || emailStatus !== 'success') {
+      console.error('Mailjet rejected BHW welcome email:', emailResponse.status, emailStatus || 'missing status');
+      throw new Error('The BHW account was not completed because its welcome email could not be sent.');
     }
 
     return jsonResponse(201, {
@@ -152,6 +236,15 @@ Deno.serve(async (request: Request) => {
   } catch (error) {
     console.error('BHW account creation failed:', error);
     if (createdAuthUserId) {
+      if (insertedAllowlist) {
+        const { error: allowlistCleanupError } = await adminClient
+          .from('allowed_emails')
+          .delete()
+          .ilike('email', insertedAllowlistEmail);
+        if (allowlistCleanupError) {
+          console.error('Could not roll back the incomplete BHW email allowlist entry:', allowlistCleanupError);
+        }
+      }
       const { error: profileCleanupError } = await adminClient
         .from('profiles')
         .delete()

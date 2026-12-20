@@ -97,6 +97,9 @@ export default function MonthlyReportTable({
       .map((row) => sumTotals(row)),
     [data, searchQuery, selectedQuarter, selectedYear]
   );
+  const resolvedExportActions = typeof exportActions === 'function'
+    ? exportActions(rows, { selectedYear, selectedQuarter, monthNames })
+    : exportActions;
   const openEdit = (row) => {
     if (row.isHeader) return;
     setEditing({ ...row });
@@ -165,7 +168,7 @@ export default function MonthlyReportTable({
           </label>
         </div>
         <div className="flex items-center gap-2">
-          {exportActions || (onGenerateReport && (
+          {resolvedExportActions || (onGenerateReport && (
             <button
               type="button"
               onClick={onGenerateReport}

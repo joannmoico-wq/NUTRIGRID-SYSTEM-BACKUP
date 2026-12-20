@@ -9,18 +9,30 @@ import {
 } from '../utils/purok';
 import { getRecordSyncStatus, isRecordEdited } from '../utils/bnsStorage';
 import { filterRecordsByMonth } from '../utils/monthFilter';
+import { filterRowsByReportFilters } from '../utils/adminReportFilters';
 import MonthYearPicker from './MonthYearPicker';
+import { getPhilippineMonthKey } from '../utils/philippineDateTime';
+
+const reportGeneratedAt = new Date();
+const currentMonthKey = getPhilippineMonthKey(reportGeneratedAt);
+const [currentReportYear, currentReportMonth] = currentMonthKey.split('-').map(Number);
+const currentReportMonthLabel = new Date(currentReportYear, currentReportMonth - 1, 1)
+  .toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+const currentReportDay = new Intl.DateTimeFormat('en', {
+  timeZone: 'Asia/Manila',
+  day: '2-digit',
+}).format(reportGeneratedAt);
 
 export const REPORT_META = {
   barangay: 'ALAWIHAO',
   municipality: 'DAET',
   province: 'CAMARINES NORTE',
-  reportYear: '2026',
-  visitPeriodStart: 'November 2026',
-  visitPeriodEnd: 'November 2026',
-  formsSubmitDate: '2026-11-03',
+  reportYear: String(currentReportYear),
+  visitPeriodStart: currentReportMonthLabel,
+  visitPeriodEnd: currentReportMonthLabel,
+  formsSubmitDate: `${currentMonthKey}-${currentReportDay}`,
   bnsGuide: 'LAARNI B. POMADA / BNS',
-  monthYear: 'November 2026',
+  monthYear: currentReportMonthLabel,
 };
 
 /** Append to multi-row header definitions (row 0) for edit/delete column */
@@ -171,23 +183,37 @@ export default function AdminReportTable({
   getMonthFilterDate,
   monthFilterLabel = 'Filter records by month and year',
   monthFilterEmptyLabel = 'All months',
+  recordFilters = [],
+  recordFilterSize = 'default',
   purokFilter: controlledPurokFilter,
   onPurokFilterChange,
 }) {
   const [localPurokFilter, setLocalPurokFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
+  const [recordFilterValues, setRecordFilterValues] = useState({});
   const [viewingRecord, setViewingRecord] = useState(null);
   const [highlightedRecordId, setHighlightedRecordId] = useState(null);
   const purokFilter = controlledPurokFilter ?? localPurokFilter;
   const setPurokFilter = onPurokFilterChange || setLocalPurokFilter;
+  const recordFilteredData = filterRowsByReportFilters(data, recordFilters, recordFilterValues);
   const monthFilteredData = getMonthFilterDate
-    ? filterRecordsByMonth(data, monthFilter, getMonthFilterDate)
-    : data;
+    ? filterRecordsByMonth(recordFilteredData, monthFilter, getMonthFilterDate)
+    : recordFilteredData;
   const visibleData = showPurokFilter && purokFilter === '__sorted__'
     ? [...monthFilteredData].sort(comparePurokRecords)
     : showPurokFilter && purokFilter
       ? monthFilteredData.filter((row) => normalizeEnvironmentalPurokName(row.purok) === purokFilter)
       : monthFilteredData;
+  const resolvedExportActions = typeof exportActions === 'function'
+    ? exportActions(visibleData, {
+        monthFilter,
+        purokFilter,
+        recordFilterValues,
+      })
+    : exportActions;
+  const resolvedReportHeader = typeof reportHeader === 'function'
+    ? reportHeader({ monthFilter, purokFilter, recordFilterValues })
+    : reportHeader;
   const showActions = Boolean(allowView || onEdit || onDelete);
   const totalColumns = columnKeys.length + (showActions ? 1 : 0);
   const nameColumnNames = new Set([
@@ -262,7 +288,7 @@ export default function AdminReportTable({
             }
       }
     >
-      {reportHeader}
+      {resolvedReportHeader}
       {legend ? (
         <div className="border-b border-[#E8DCEF] bg-[#EAF3FF] px-4 py-2.5 text-center text-[11px] font-semibold text-[#2D4A7A] dark:border-gray-600 dark:bg-blue-900/20 dark:text-blue-200">
           {legend}
@@ -270,10 +296,14 @@ export default function AdminReportTable({
       ) : null}
 
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 dark:border-gray-600"
+        className={`flex flex-wrap items-center justify-between ${
+          recordFilterSize === 'compact' ? 'gap-2' : 'gap-3'
+        } border-b px-4 py-3 dark:border-gray-600`}
         style={{ borderColor: darkMode ? '#333348' : '#E8DCEF' }}
       >
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={`flex flex-wrap items-center ${
+          recordFilterSize === 'compact' ? 'gap-2' : 'gap-3'
+        }`}>
           <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
             {visibleData.length} record(s)
           </span>
@@ -285,15 +315,58 @@ export default function AdminReportTable({
               emptyLabel={monthFilterEmptyLabel}
               darkMode={darkMode}
               compact
+              buttonClassName={recordFilterSize === 'compact'
+                ? '!h-8 !min-h-8 !min-w-0 !gap-1 !rounded-lg !px-2 !py-1 !text-xs'
+                : ''}
             />
           )}
+          {recordFilters.length > 0 && (
+            <div className={`flex flex-wrap items-center ${
+              recordFilterSize === 'compact' ? 'gap-x-1.5 gap-y-1' : 'gap-3'
+            }`}>
+              {recordFilters.map((filter) => (
+                <label
+                  key={filter.key}
+                  className={`flex items-center ${
+                    recordFilterSize === 'compact' ? 'gap-1 text-xs' : 'gap-2 text-sm'
+                  } font-medium text-gray-700 dark:text-gray-200`}
+                >
+                  <span>{filter.label}:</span>
+                  <select
+                    value={recordFilterValues[filter.key] || ''}
+                    onChange={(event) => setRecordFilterValues((current) => ({
+                      ...current,
+                      [filter.key]: event.target.value,
+                    }))}
+                    className={`rounded-lg border border-[#E8DCEF] bg-white ${
+                      recordFilterSize === 'compact'
+                        ? 'h-8 px-2 py-1 text-xs'
+                        : 'px-3 py-2 text-sm'
+                    } text-gray-800 shadow-sm outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100 dark:border-gray-500 dark:bg-[#26263B] dark:text-gray-100`}
+                    aria-label={`Filter records by ${filter.label}`}
+                  >
+                    <option value="">All</option>
+                    {filter.options.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
           {showPurokFilter && (
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+            <label className={`flex items-center ${
+              recordFilterSize === 'compact' ? 'gap-1 text-xs' : 'gap-2 text-sm'
+            } font-medium text-gray-700 dark:text-gray-200`}>
               <span>Filter:</span>
               <select
                 value={purokFilter}
                 onChange={(event) => setPurokFilter(event.target.value)}
-                className="rounded-lg border border-[#E8DCEF] bg-white px-3 py-2 text-sm text-gray-800 shadow-sm outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100 dark:border-gray-500 dark:bg-[#26263B] dark:text-gray-100"
+                className={`rounded-lg border border-[#E8DCEF] bg-white ${
+                  recordFilterSize === 'compact'
+                    ? 'h-8 px-2 py-1 text-xs'
+                    : 'px-3 py-2 text-sm'
+                } text-gray-800 shadow-sm outline-none focus:border-pink-300 focus:ring-2 focus:ring-pink-100 dark:border-gray-500 dark:bg-[#26263B] dark:text-gray-100`}
                 aria-label="Filter records by Purok"
               >
                 <option value="">All Puroks</option>
@@ -316,7 +389,7 @@ export default function AdminReportTable({
               Add New
             </button>
           )}
-          {exportActions || (onExport && (
+          {resolvedExportActions || (onExport && (
             <button
               type="button"
               onClick={onExport}
@@ -363,7 +436,11 @@ export default function AdminReportTable({
                   colSpan={totalColumns}
                   className={`${tdClass} py-10 text-center text-sm text-gray-500 dark:text-gray-400`}
                 >
-                  {monthFilter ? 'No records match the selected month.' : emptyMessage}
+                  {monthFilter
+                    ? 'No records match the selected filters.'
+                    : Object.values(recordFilterValues).some(Boolean) || purokFilter
+                      ? 'No records match the selected filters.'
+                      : emptyMessage}
                 </td>
               </tr>
             ) : (

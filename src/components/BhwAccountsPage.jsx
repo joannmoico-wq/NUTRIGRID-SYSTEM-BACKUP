@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
 import { PUROK_FORM_OPTIONS } from '../utils/purok';
 import {
-  digitsOnly,
-  isDigitsOnlyContactNumber,
   isValidContactNumber,
+  toPhilippineMobileInput,
+  toPhilippineMobileStorageValue,
 } from '../utils/contactNumber';
 import { ADMIN_ACTION_GRADIENT, ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
+import PhilippinePhoneInput from './PhilippinePhoneInput';
+import CancelConfirmationButton from './CancelConfirmationButton';
 import {
   Plus,
   Search,
@@ -18,7 +20,6 @@ import {
   UserPlus,
   ShieldCheck,
   CheckCircle2,
-  Ban,
   RefreshCw,
   Pencil,
   Trash2,
@@ -47,10 +48,12 @@ async function accountErrorMessage(error) {
 // Reads whatever your RPC returns and normalizes it.
 function normalizeAccount(raw) {
   const status = String(raw.status || '').toLowerCase();
-  const inactive =
+  const deleted = raw.deleted === true || status === 'deleted';
+  const inactive = !deleted && (
     raw.is_active === false ||
     raw.active === false ||
-    ['inactive', 'resigned', 'disabled'].includes(status);
+    ['inactive', 'resigned', 'disabled'].includes(status)
+  );
   const email = raw.email || '';
   return {
     id: raw.id,
@@ -59,8 +62,10 @@ function normalizeAccount(raw) {
     email,
     purok: raw.assigned_purok || raw.purok || '',
     inactive,
-    statusLabel: inactive ? (status === 'resigned' ? 'Resigned' : 'Inactive') : 'Active',
-    createdAt: raw.created_at || raw.approved_at || '',
+    deleted,
+    statusLabel: deleted ? 'Deleted' : inactive ? (status === 'resigned' ? 'Resigned' : 'Inactive') : 'Active',
+    createdAt: raw.created_at || raw.approved_at || raw.deleted_at || '',
+    deletedAt: raw.deleted_at || '',
     contactNumber: raw.contact_number || raw.phone_number || '',
     designation: raw.designation || raw.title || '',
     lastLoginAt: raw.last_login_at || raw.last_sign_in_at || '',
@@ -149,9 +154,11 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
     event.preventDefault();
     setError('');
     if (!fullName.trim()) return setError('Full name is required.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter a valid email address.');
+    if (!/^[^\s@]+@gmail\.com$/.test(email.trim().toLowerCase())) {
+      return setError('Enter a valid Gmail address ending in @gmail.com.');
+    }
     if (!isValidContactNumber(contactNumber)) {
-      return setError('Enter a valid contact number with 7 to 15 digits only.');
+      return setError('Enter exactly 10 digits after +63, starting with 9.');
     }
     if (password.length < 8) return setError('Temporary password must be at least 8 characters.');
 
@@ -213,9 +220,15 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
               <p className="text-xs text-gray-500">Register a new Barangay Health Worker</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="text-gray-400 hover:text-gray-600">
+          <CancelConfirmationButton
+            type="button"
+            onConfirm={onClose}
+            disabled={busy}
+            aria-label="Close"
+            className="text-gray-400 hover:text-gray-600"
+          >
             <X size={20} />
-          </button>
+          </CancelConfirmationButton>
         </div>
 
         <div className="space-y-5 px-6 py-5">
@@ -240,30 +253,24 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
                 id="bhw-email"
                 type="email"
                 className={fieldClass}
-                placeholder="e.g., maria.santos@example.com"
+                placeholder="e.g., maria.santos@gmail.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => setEmail(e.target.value.toLowerCase())}
                 autoComplete="email"
+                pattern="[^@\s]+@gmail\.com"
+                title="Enter a Gmail address ending in @gmail.com."
                 required
               />
+              <p className="mt-1 text-xs text-gray-500">Only @gmail.com addresses are accepted.</p>
             </div>
             <div>
               <label className={labelClass} htmlFor="bhw-contact-number">Contact number *</label>
-              <input
+              <PhilippinePhoneInput
                 id="bhw-contact-number"
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel"
-                maxLength={15}
                 className={fieldClass}
-                placeholder="e.g., 09193418821"
                 value={contactNumber}
-                onChange={(e) => {
-                  if (!isDigitsOnlyContactNumber(e.target.value)) {
-                    setContactError('Use digits only. Symbols and letters are not allowed.');
-                    return;
-                  }
-                  setContactNumber(e.target.value);
+                onChange={(value) => {
+                  setContactNumber(value);
                   setContactError('');
                 }}
                 aria-invalid={Boolean(contactError)}
@@ -271,7 +278,7 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
                 required
               />
               <p id={contactError ? 'bhw-contact-error' : 'bhw-contact-help'} className={`mt-1 text-xs ${contactError ? 'text-red-600' : 'text-gray-500'}`}>
-                {contactError || 'Use 7 to 15 digits only.'}
+                {contactError || 'Enter 10 digits after +63.'}
               </p>
             </div>
           </div>
@@ -322,16 +329,16 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
           )}
 
           <div className="flex justify-end gap-2 border-t pt-4" style={{ borderColor: darkMode ? '#333348' : '#F0EAF5' }}>
-            <button
+            <CancelConfirmationButton
               type="button"
-              onClick={onClose}
+              onConfirm={onClose}
               disabled={busy}
               className={`rounded-xl px-5 py-2.5 text-sm font-semibold ${
                 darkMode ? 'bg-white/10 text-slate-200' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
               Cancel
-            </button>
+            </CancelConfirmationButton>
             <button
               type="submit"
               disabled={busy}
@@ -364,7 +371,7 @@ function ViewBhwModal({
   const [resetMessage, setResetMessage] = useState('');
   const [resetError, setResetError] = useState('');
   const [fullName, setFullName] = useState(account.fullName);
-  const [contactNumber, setContactNumber] = useState(digitsOnly(account.contactNumber));
+  const [contactNumber, setContactNumber] = useState(toPhilippineMobileStorageValue(account.contactNumber));
   const [contactError, setContactError] = useState('');
   const [assignedPurok, setAssignedPurok] = useState(
     isValidPurok(account.purok) ? account.purok : ''
@@ -381,7 +388,7 @@ function ViewBhwModal({
 
   useEffect(() => {
     setFullName(account.fullName);
-    setContactNumber(digitsOnly(account.contactNumber));
+    setContactNumber(toPhilippineMobileStorageValue(account.contactNumber));
     setContactError('');
     setAssignedPurok(isValidPurok(account.purok) ? account.purok : '');
     setProfileMessage('');
@@ -398,7 +405,7 @@ function ViewBhwModal({
       return;
     }
     if (profile.contactNumber.trim() && !isValidContactNumber(profile.contactNumber)) {
-      setContactError('Enter a valid contact number with 7 to 15 digits only.');
+      setContactError('Enter exactly 10 digits after +63, starting with 9.');
       setProfileError('Check the contact number before saving.');
       return;
     }
@@ -419,7 +426,7 @@ function ViewBhwModal({
       if (!data || typeof data !== 'object') throw new Error('Supabase did not return the updated account.');
       onAccountUpdated(data);
       setFullName(data.full_name || profile.fullName);
-      setContactNumber(digitsOnly(data.contact_number || profile.contactNumber));
+      setContactNumber(toPhilippineMobileStorageValue(data.contact_number || profile.contactNumber));
       setAssignedPurok(data.assigned_purok || profile.assignedPurok);
       setProfileMessage('BHW account details updated.');
     } catch (error) {
@@ -468,7 +475,9 @@ function ViewBhwModal({
     setResetMessage('');
     setResetError('');
     try {
-      const { error: requestError } = await supabase.auth.resetPasswordForEmail(account.email);
+      const { error: requestError } = await supabase.auth.resetPasswordForEmail(account.email, {
+        redirectTo: window.location.origin,
+      });
       if (requestError) throw new Error(requestError.message);
       setResetMessage(`Password reset link sent to ${account.email}.`);
     } catch (error) {
@@ -647,22 +656,13 @@ function ViewBhwModal({
                     </label>
                     <label className="min-w-0">
                       <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-gray-400">Contact number (optional)</span>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        autoComplete="tel"
-                        maxLength={15}
+                      <PhilippinePhoneInput
                         value={contactNumber}
-                        placeholder="e.g., 09193418821"
-                        onChange={(event) => {
-                          if (!isDigitsOnlyContactNumber(event.target.value)) {
-                            setContactError('Use digits only. Symbols and letters are not allowed.');
-                            return;
-                          }
-                          setContactNumber(event.target.value);
+                        onChange={(value) => {
+                          setContactNumber(value);
                           setContactError('');
                         }}
-                        className={`${inputClass} ${contactError ? 'border-red-400' : ''}`}
+                        className={`${inputClass} !px-0 !py-0 ${contactError ? 'border-red-400' : ''}`}
                         aria-invalid={Boolean(contactError)}
                       />
                       {contactError && <span className="mt-1 block text-xs text-red-600">{contactError}</span>}
@@ -675,7 +675,12 @@ function ViewBhwModal({
                 ) : (
                   <>
                     <Field label="Full legal name" value={account.fullName} />
-                    <Field label="Contact number" value={account.contactNumber} />
+                    <Field
+                      label="Contact number"
+                      value={account.contactNumber
+                        ? `+63 ${toPhilippineMobileInput(account.contactNumber)}`
+                        : '—'}
+                    />
                     <Field label="Email address" value={account.email} />
                   </>
                 )}
@@ -803,9 +808,6 @@ function DeleteBhwAccountModal({ account, darkMode, onClose, onDeleted }) {
   return (
     <div
       className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/55 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
-      }}
     >
       <section
         role="dialog"
@@ -824,16 +826,16 @@ function DeleteBhwAccountModal({ account, darkMode, onClose, onDeleted }) {
         </p>
         {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
-          <button
+          <CancelConfirmationButton
             type="button"
-            onClick={onClose}
+            onConfirm={onClose}
             disabled={busy}
             className={`rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${
               darkMode ? 'bg-white/10 text-slate-200' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
             Cancel
-          </button>
+          </CancelConfirmationButton>
           <button
             type="button"
             onClick={() => void deleteAccount()}
@@ -869,9 +871,19 @@ export default function BhwAccountsPage({ darkMode }) {
     setError('');
     setActivityError('');
     try {
-      const { data, error: requestError } = await supabase.rpc('get_approved_bhws');
-      if (requestError) throw new Error(requestError.message);
-      const loadedAccounts = (data || []).map(normalizeAccount);
+      const [
+        { data: approvedAccounts, error: approvedError },
+        { data: deletedAccounts, error: deletedError },
+      ] = await Promise.all([
+        supabase.rpc('get_approved_bhws'),
+        supabase.rpc('get_deleted_bhw_accounts'),
+      ]);
+      if (approvedError) throw new Error(approvedError.message);
+      if (deletedError) throw new Error(deletedError.message);
+      const loadedAccounts = [
+        ...(approvedAccounts || []).map(normalizeAccount),
+        ...(deletedAccounts || []).map((account) => normalizeAccount({ ...account, status: 'deleted' })),
+      ];
       setAccounts(loadedAccounts);
       if (!loadedAccounts.length) {
         setActivityByUser({});
@@ -881,7 +893,9 @@ export default function BhwAccountsPage({ darkMode }) {
       }
     } catch (loadError) {
       console.error('Could not load approved BHW accounts:', loadError);
-      setError(`Could not load BHW accounts: ${loadError.message}`);
+      setError(loadError.message.includes('get_deleted_bhw_accounts')
+        ? 'Deleted account history needs Supabase setup. Run the updated supabase-bhw-account-management.sql script.'
+        : `Could not load BHW accounts: ${loadError.message}`);
       setActivityByUser({});
       setActivityLoading(false);
       setLoading(false);
@@ -908,16 +922,27 @@ export default function BhwAccountsPage({ darkMode }) {
     void loadAccounts();
   }, []);
 
+  useEffect(() => {
+    const handleAccountsChanged = () => void loadAccounts();
+    window.addEventListener('nutrigrid-bhw-accounts-changed', handleAccountsChanged);
+    return () => window.removeEventListener('nutrigrid-bhw-accounts-changed', handleAccountsChanged);
+  }, []);
+
   const stats = useMemo(() => {
     const inactive = accounts.filter((a) => a.inactive).length;
-    return { total: accounts.length, active: accounts.length - inactive, inactive };
+    const deleted = accounts.filter((a) => a.deleted).length;
+    return {
+      total: accounts.length,
+      active: accounts.length - inactive - deleted,
+      deleted,
+    };
   }, [accounts]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const rows = accounts.filter((a) => {
-      if (statusFilter === 'active' && a.inactive) return false;
-      if (statusFilter === 'inactive' && !a.inactive) return false;
+      if (statusFilter === 'active' && (a.inactive || a.deleted)) return false;
+      if (statusFilter === 'deleted' && !a.deleted) return false;
       if (!q) return true;
       return [a.fullName, a.username, a.email, a.purok].some((v) => String(v).toLowerCase().includes(q));
     });
@@ -930,12 +955,13 @@ export default function BhwAccountsPage({ darkMode }) {
     return rows;
   }, [accounts, query, statusFilter, sort]);
   const activeAccount = editing || viewing;
+  const navigableVisible = visible.filter((account) => !account.deleted);
   const viewingIndex = activeAccount
-    ? visible.findIndex((account) => String(account.id) === String(activeAccount.id))
+    ? navigableVisible.findIndex((account) => String(account.id) === String(activeAccount.id))
     : -1;
-  const previousAccount = viewingIndex > 0 ? visible[viewingIndex - 1] : null;
-  const nextAccount = viewingIndex >= 0 && viewingIndex < visible.length - 1
-    ? visible[viewingIndex + 1]
+  const previousAccount = viewingIndex > 0 ? navigableVisible[viewingIndex - 1] : null;
+  const nextAccount = viewingIndex >= 0 && viewingIndex < navigableVisible.length - 1
+    ? navigableVisible[viewingIndex + 1]
     : null;
   const updateAccountInList = (rawUpdatedAccount) => {
     const updatedAccount = normalizeAccount(rawUpdatedAccount);
@@ -978,7 +1004,7 @@ export default function BhwAccountsPage({ darkMode }) {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           darkMode={darkMode}
           label="Total BHW Accounts"
@@ -1001,13 +1027,13 @@ export default function BhwAccountsPage({ darkMode }) {
         />
         <StatCard
           darkMode={darkMode}
-          label="Inactive / Resigned Accounts"
-          value={stats.inactive}
+          label="Deleted Accounts"
+          value={stats.deleted}
           hint="Audit Logs Preserved"
           hintColor="text-gray-400"
-          icon={Ban}
-          iconBg="#FFF3DC"
-          iconColor="#D97706"
+          icon={Trash2}
+          iconBg="#FFF1F2"
+          iconColor="#E11D48"
         />
       </div>
 
@@ -1031,7 +1057,7 @@ export default function BhwAccountsPage({ darkMode }) {
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectClass}>
                 <option value="all">All Statuses</option>
                 <option value="active">Active</option>
-                <option value="inactive">Inactive / Resigned</option>
+                <option value="deleted">Deleted</option>
               </select>
               <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             </label>
@@ -1065,7 +1091,7 @@ export default function BhwAccountsPage({ darkMode }) {
                   <SortHead label="User & Username" k="fullName" />
                   <SortHead label="Assigned Purok" k="purok" />
                   <SortHead label="Status" k="statusLabel" />
-                  <SortHead label="Date Created" k="createdAt" />
+                  <SortHead label="Date Created / Deleted" k="createdAt" />
                   <th className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wide text-gray-500">Actions</th>
                 </tr>
               </thead>
@@ -1090,16 +1116,26 @@ export default function BhwAccountsPage({ darkMode }) {
                     <td className="px-4 py-3">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          a.inactive ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700'
+                          a.deleted
+                            ? 'bg-rose-50 text-rose-700'
+                            : a.inactive ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700'
                         }`}
                       >
-                        <span className={`h-1.5 w-1.5 rounded-full ${a.inactive ? 'bg-amber-500' : 'bg-green-500'}`} />
+                        <span className={`h-1.5 w-1.5 rounded-full ${
+                          a.deleted ? 'bg-rose-500' : a.inactive ? 'bg-amber-500' : 'bg-green-500'
+                        }`} />
                         {a.statusLabel}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-gray-500">{formatDate(a.createdAt)}</td>
+                    <td className="px-4 py-3 text-gray-500">
+                      {formatDate(a.deleted ? a.deletedAt : a.createdAt)}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
+                        {a.deleted ? (
+                          <span className="px-2 text-xs text-gray-400">No actions</span>
+                        ) : (
+                          <>
                         <button
                           type="button"
                           onClick={() => setViewing(a)}
@@ -1124,6 +1160,8 @@ export default function BhwAccountsPage({ darkMode }) {
                         >
                           <Trash2 size={15} />
                         </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

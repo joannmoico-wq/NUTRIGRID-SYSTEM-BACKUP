@@ -5,6 +5,7 @@ import {
   STORAGE_KEYS,
   RECORDS_CHANGED_SIGNAL_KEY,
   deleteRecordById,
+  setRecords,
   upsertRecord,
   reloadAllAdminData,
   filterRecordsBySearch,
@@ -41,11 +42,15 @@ import AdminTasks from './AdminTasks';
 import BhwAccountsPage from './BhwAccountsPage';
 import AdminReportTable, { ACTIONS_HEAD_CELL, ExpandableNote, ReportHeader, REPORT_META } from './AdminReportTable';
 import InteractiveMapComponent from './InteractiveMapComponent';
-import ReportExportActions from './ReportExportActions';
+import ReportExportActions, {
+  REPORT_APPROVAL_BLOCK_ENABLED,
+  REPORT_ESIGNATURES_ENABLED,
+} from './ReportExportActions';
 import ConfirmActionDialog from './ConfirmActionDialog';
+import CancelConfirmationButton from './CancelConfirmationButton';
 import RecordSyncStatus from './RecordSyncStatus';
 import { ImportRecordsExcelButton } from './RecordExcelActions';
-import { normalizeImportedRecordHeaders } from '../utils/recordExcel';
+import { detectImportedRecordCategory, normalizeImportedRecordHeaders } from '../utils/recordExcel';
 import {
   getComplementaryFeedingCountsByQuarter,
   getDeliveryCountsByQuarter,
@@ -92,11 +97,13 @@ import {
   comparePurokRecords,
 } from '../utils/purok';
 import { isTaskOverdue } from '../utils/taskSyncService';
-import { calculateMonthlyTrend } from '../utils/recordTrends';
+import { calculateMonthlyTrend, countUniqueRecordsByMonth } from '../utils/recordTrends';
 import { calculateWhoGrowthStatuses } from '../utils/childGrowth';
 import {
   findRecordDuplicate,
+  findResidentFormDuplicate,
   getDuplicateRecordName,
+  getResidentMiddleNameDuplicateMessage,
   getRecordCategoryLabel,
   updateDuplicateRecord,
 } from '../utils/recordDuplicates';
@@ -167,6 +174,21 @@ const READ_NOTIFICATIONS_KEY = 'nutrigrid_admin_read_notifications';
 const NEW_RECORD_NOTIFICATIONS_KEY = 'nutrigrid_admin_new_record_notifications';
 const ADMIN_DATA_CACHE_KEY = 'nutrigrid_admin_data_last_loaded';
 const ADMIN_DATA_CACHE_TTL_MS = 5 * 60 * 1000;
+const MEMBERSHIP_REPORT_FILTER_OPTIONS = [
+  { value: 'yes', label: 'Member' },
+  { value: 'no', label: 'Not a member' },
+];
+const CIVIL_STATUS_REPORT_FILTER_OPTIONS = [
+  'Single',
+  'Married',
+  'Widowed',
+  'Separated',
+  'Live-in',
+].map((value) => ({ value, label: value }));
+const CHILD_SEX_REPORT_FILTER_OPTIONS = [
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+];
 const ADMIN_DATA_STORAGE_KEYS = [
   STORAGE_KEYS.residents,
   STORAGE_KEYS.environmental,
@@ -175,6 +197,30 @@ const ADMIN_DATA_STORAGE_KEYS = [
   STORAGE_KEYS.pregnantwoman,
   STORAGE_KEYS.monthlynatal,
 ];
+
+function getMonthExportPreamble(monthFilter) {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthFilter || '');
+  if (!match) return [];
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return [];
+  const monthName = new Date(Number(match[1]), month - 1, 1)
+    .toLocaleDateString('en-US', { month: 'long' })
+    .toUpperCase();
+  return [`MONTH OF ${monthName}`];
+}
+
+function getMonthExportLabel(monthFilter, fallback) {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthFilter || '');
+  if (!match) return fallback || '';
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return fallback || '';
+  return new Date(Number(match[1]), month - 1, 1)
+    .toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+function getPurokExportLabel(purokFilter) {
+  return purokFilter === '__sorted__' ? 'Purok 1-10' : purokFilter || 'All Puroks';
+}
 
 function isAdminDataCacheFresh(userId) {
   try {
@@ -1637,6 +1683,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       if (!data?.deleted) throw new Error('The server did not confirm the BHW account deletion.');
       setBhwDeletionRequests((current) => current.filter((request) => request.id !== deletionRequestTarget.id));
       setDeletionRequestTarget(null);
+      window.dispatchEvent(new Event('nutrigrid-bhw-accounts-changed'));
       await refreshBhwDeletionRequests();
     } catch (error) {
       console.error('Could not confirm BHW account deletion:', error);
@@ -1741,7 +1788,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       return {
         key,
         month: date.toLocaleDateString('en', { month: 'short' }),
-        startDate: date,
         endDate: new Date(date.getFullYear(), date.getMonth() + 1, 0),
         vulnerableCases: 0,
         pregnantAndLactating: 0,
@@ -1777,52 +1823,53 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       month.vulnerableCases = malnourishedChildren.size;
     });
 
-    const countActiveRecords = (records, category) => months.map((month) => {
-      const active = new Set();
-      records.forEach((record) => {
+    const recordIdentity = (record, index) => {
+      const raw = record._raw || record;
+      return String(raw.id ?? record.id ?? [
+        raw.first_name || '',
+        raw.last_name || '',
+        raw.birthday || index,
+      ].join(':'));
+    };
+    const pregnantCounts = countUniqueRecordsByMonth(
+      pregnantWomenData,
+      reportYear,
+      (record) => {
         const raw = record._raw || record;
-        const identity = String(raw.id ?? record.id ?? [
-          raw.first_name || '',
-          raw.last_name || '',
-          raw.birthday || '',
-        ].join(':'));
-        if (category === 'pregnant') {
-          const registered = parseDate(raw.date_of_registration || raw.created_at);
-          const deliveryDue = parseDate(raw.expected_date_of_delivery);
-          if (
-            registered &&
-            registered <= month.endDate &&
-            (!deliveryDue || deliveryDue >= month.startDate)
-          ) active.add(identity);
-          return;
-        }
-        const delivered = parseDate(raw.date_delivered);
-        if (!delivered || delivered > month.endDate) return;
-        const postpartumCutoff = new Date(
-          month.endDate.getFullYear() - 2,
-          month.endDate.getMonth(),
-          month.endDate.getDate()
-        );
-        if (delivered >= postpartumCutoff) active.add(identity);
-      });
-      return active.size;
-    });
-    const pregnantCounts = countActiveRecords(pregnantWomenData, 'pregnant');
-    const lactatingCounts = countActiveRecords(lactatingWomenData, 'lactating');
+        return raw.date_of_registration || raw.created_at;
+      },
+      recordIdentity
+    );
+    const lactatingCounts = countUniqueRecordsByMonth(
+      lactatingWomenData,
+      reportYear,
+      (record) => {
+        const raw = record._raw || record;
+        return raw.date_of_registration || raw.created_at;
+      },
+      recordIdentity
+    );
     const infantsByMonth = new Map(months.map((month) => [month.key, new Set()]));
     natalityData.forEach((record) => {
       const raw = record._raw || record;
       const dob = parseDate(raw.dob || record.dob);
-      if (!dob) return;
+      const observationDate = parseDate(raw.dow || record.dow || raw.created_at || record.created_at);
+      if (!dob || !observationDate) return;
       const childKey = `${raw.dob || record.dob || ''}:${String(
         raw.child_name || raw.name_of_child || record.childName || record.id
       ).trim().toLowerCase()}`;
-      months.forEach((month) => {
-        const infantCutoff = new Date(month.endDate.getFullYear() - 1, month.endDate.getMonth(), month.endDate.getDate());
-        if (dob <= month.endDate && dob > infantCutoff) {
-          infantsByMonth.get(month.key).add(childKey);
-        }
-      });
+      const observationMonth = months.find((month) =>
+        month.key === monthKeyFor(observationDate)
+      );
+      if (!observationMonth) return;
+      const infantCutoff = new Date(
+        observationMonth.endDate.getFullYear() - 1,
+        observationMonth.endDate.getMonth(),
+        observationMonth.endDate.getDate()
+      );
+      if (dob <= observationMonth.endDate && dob > infantCutoff) {
+        infantsByMonth.get(observationMonth.key).add(childKey);
+      }
     });
     return months.map((month, index) => ({
       ...month,
@@ -2097,10 +2144,42 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     const submittedRecord = record.category === 'residents'
       ? {
           ...record,
-          household_head: sanitizePersonName(record.household_head).trim(),
+          household_head: sanitizePersonName(record.household_head, { allowPeriod: true }).trim(),
         }
       : record;
     const categoryLabel = getRecordCategoryLabel(submittedRecord.category);
+    if (adminEditingRecord && submittedRecord.category === 'residents') {
+      const duplicate = findResidentFormDuplicate(
+        submittedRecord,
+        getRecords(storageKeyForCategory('residents')),
+        { ignoreId: adminEditingRecord.id }
+      );
+      if (duplicate?.type === 'different-middle-name') {
+        requestAdminConfirmation(
+          getResidentMiddleNameDuplicateMessage(submittedRecord),
+          () => saveAdminCategoryRecord(submittedRecord, adminEditingRecord),
+          {
+            title: 'Possible Duplicate Household',
+            confirmLabel: 'Yes, Save Anyway',
+            cancelLabel: 'Cancel / Review',
+          }
+        );
+        return;
+      }
+      if (duplicate?.type === 'same-purok') {
+        requestAdminConfirmation(
+          `A Resident record for ${getDuplicateRecordName('residents', submittedRecord)} already exists in ${submittedRecord.purok || 'this Purok'} on ${submittedRecord.visit_date}. This record was not saved.`,
+          () => {},
+          {
+            title: 'Duplicate Resident',
+            confirmLabel: 'OK',
+            showCancel: false,
+            highlightDuplicateFields: true,
+          }
+        );
+        return;
+      }
+    }
     if (adminEditingRecord) {
       requestAdminConfirmation(
         `Are you sure you want to update this ${categoryLabel}?`,
@@ -2110,16 +2189,42 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       return;
     }
 
-    const duplicate = findRecordDuplicate(
-      submittedRecord.category,
-      submittedRecord,
-      getRecords(storageKeyForCategory(submittedRecord.category))
-    );
+    const records = getRecords(storageKeyForCategory(submittedRecord.category));
+    const duplicate = submittedRecord.category === 'residents'
+      ? findResidentFormDuplicate(submittedRecord, records)
+      : findRecordDuplicate(submittedRecord.category, submittedRecord, records);
     if (!duplicate) {
       requestAdminConfirmation(
         `Are you sure you want to save this ${categoryLabel}?`,
         () => saveAdminCategoryRecord(submittedRecord),
         { title: `SAVE NEW ${categoryLabel.toUpperCase()}?`, confirmLabel: 'SAVE' }
+      );
+      return;
+    }
+
+    if (duplicate.type === 'different-middle-name') {
+      requestAdminConfirmation(
+        getResidentMiddleNameDuplicateMessage(submittedRecord),
+        () => saveAdminCategoryRecord(submittedRecord),
+        {
+          title: 'Possible Duplicate Household',
+          confirmLabel: 'Yes, Save Anyway',
+          cancelLabel: 'Cancel / Review',
+        }
+      );
+      return;
+    }
+
+    if (submittedRecord.category === 'residents' && duplicate.type === 'same-purok') {
+      requestAdminConfirmation(
+        `A Resident record for ${getDuplicateRecordName('residents', submittedRecord)} already exists in ${submittedRecord.purok || 'this Purok'} on ${submittedRecord.visit_date}. This record was not saved.`,
+        () => {},
+        {
+          title: 'Duplicate Resident',
+          confirmLabel: 'OK',
+          showCancel: false,
+          highlightDuplicateFields: true,
+        }
       );
       return;
     }
@@ -2155,6 +2260,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       action: () => {},
       title: 'Import Excel',
       confirmLabel: 'OK',
+      showCancel: false,
     });
   };
 
@@ -2165,27 +2271,64 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         action: () => {},
         title: 'Import Excel',
         confirmLabel: 'OK',
+        showCancel: false,
       });
       return;
     }
 
-    const existingIds = new Set(getRecords(storageKey).map((record) => String(record.id)));
+    const detectedCategory = detectImportedRecordCategory(importedRows);
+    if (detectedCategory && detectedCategory !== category) {
+      const categoryLabels = {
+        residents: 'Residents Category',
+        environmental: 'Environmental Sanitation Category',
+        infantfeeding: 'Infant Feeding Category',
+        lactatingwoman: 'Lactating Woman Category',
+        pregnantwoman: 'Pregnant Woman Category',
+        monthlynatal: 'Monthly Natality Category',
+      };
+      setAdminConfirmation({
+        message: `This belongs to the ${categoryLabels[detectedCategory]}, not the ${categoryLabels[category] || label}.`,
+        action: () => {},
+        title: 'Import Excel',
+        confirmLabel: 'OK',
+        showCancel: false,
+      });
+      return;
+    }
+
+    const existingRecords = getRecords(storageKey);
+    const existingById = new Map(existingRecords.map((record) => [String(record.id), record]));
     const now = new Date().toISOString();
     const recordsToImport = [];
+    const duplicateIdsToMarkSynced = new Set();
     let skippedDuplicates = 0;
     normalizeImportedRecordHeaders(importedRows, category).forEach((row) => {
       const existingId = row.id == null || String(row.id).trim() === ''
         ? null
         : String(row.id);
-      if (existingId && existingIds.has(existingId)) {
+      const duplicateById = existingId
+        ? existingById.get(existingId) ||
+          recordsToImport.find((record) => String(record.id) === existingId)
+        : null;
+      const duplicate = duplicateById
+        ? { record: duplicateById }
+        : findRecordDuplicate(
+            category,
+            row,
+            [...existingRecords, ...recordsToImport],
+            { includeEnvironmental: category === 'environmental' }
+          );
+      if (duplicate) {
         skippedDuplicates += 1;
+        if (!navigator.onLine && existingRecords.includes(duplicate.record)) {
+          duplicateIdsToMarkSynced.add(String(duplicate.record.id));
+        }
         return;
       }
 
       const id = existingId ||
         window.crypto?.randomUUID?.() ||
         `excel-${Date.now()}-${recordsToImport.length}`;
-      existingIds.add(String(id));
       recordsToImport.push({
         ...row,
         id,
@@ -2199,16 +2342,42 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       });
     });
 
+    const markExistingDuplicatesSynced = () => {
+      if (!duplicateIdsToMarkSynced.size) return;
+      const currentRecords = getRecords(storageKey);
+      setRecords(
+        storageKey,
+        currentRecords.map((record) =>
+          duplicateIdsToMarkSynced.has(String(record.id))
+            ? {
+                ...record,
+                synced: true,
+                status: 'Synced',
+                sync_status: 'synced',
+                sync_error: null,
+              }
+            : record
+        )
+      );
+      refreshData();
+    };
+
     if (!recordsToImport.length) {
+      markExistingDuplicatesSynced();
+      const duplicateMessage = skippedDuplicates === 1
+        ? 'This record already existed.'
+        : `This record already existed. ${skippedDuplicates} duplicate rows were skipped.`;
       setAdminConfirmation({
-        message: `No new ${label} records to import. ${skippedDuplicates} duplicate row(s) were skipped.`,
+        message: `${duplicateMessage} No new ${label} records were imported.`,
         action: () => {},
         title: 'Import Excel',
         confirmLabel: 'OK',
+        showCancel: false,
       });
       return;
     }
     const performImport = async () => {
+      markExistingDuplicatesSynced();
       let savedCount = 0;
       try {
         recordsToImport.forEach((record) => {
@@ -2249,17 +2418,28 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       const syncMessage = !navigator.onLine || syncFailures
         ? ' Records are saved locally and will retry syncing.'
         : ' Records were synced.';
+      const duplicateMessage = skippedDuplicates === 1
+        ? ' This record already existed and was skipped.'
+        : skippedDuplicates
+          ? ` ${skippedDuplicates} duplicate record(s) already existed and were skipped.`
+          : '';
       return {
         title: 'Import Excel',
-        message: `Imported ${savedCount} ${label} record(s). ${skippedDuplicates} duplicate row(s) skipped.${syncMessage}`,
+        message: `Imported ${savedCount} ${label} record(s).${duplicateMessage}${syncMessage}`,
         action: () => {},
         confirmLabel: 'OK',
+        showCancel: false,
       };
     };
 
+    const duplicateSummary = skippedDuplicates === 1
+      ? 'This record already existed and will be skipped.'
+      : skippedDuplicates
+        ? `This record already existed. ${skippedDuplicates} duplicate row(s) will be skipped.`
+        : '';
     setAdminConfirmation({
       title: 'Import Excel',
-      message: `Import ${recordsToImport.length} ${label} record(s)? ${skippedDuplicates} duplicate row(s) will be skipped.`,
+      message: `Import ${recordsToImport.length} ${label} record(s)?${duplicateSummary ? ` ${duplicateSummary}` : ''}`,
       confirmLabel: 'Import',
       action: performImport,
     });
@@ -2589,6 +2769,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     title,
     headers,
     rows,
+    documentHeader,
     preamble = [],
     headRows,
     signatures = [],
@@ -2615,30 +2796,91 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     const pageWidth = document.internal.pageSize.getWidth();
     let startY = 32;
 
-    if (preamble.length) {
-      preamble.forEach((line) => {
-        if (!line) {
-          startY += 6;
-          return;
-        }
+    if (documentHeader) {
+      document.setFont('helvetica', 'bold');
+      document.setFontSize(18);
+      document.text(documentHeader.title || title, pageWidth / 2, startY, { align: 'center' });
+      startY += 22;
+      if (documentHeader.subtitle) {
         document.setFont('helvetica', 'normal');
-        document.setFontSize(9);
-        document.text(line, pageWidth / 2, startY, { align: 'center' });
-        startY += 13;
-      });
+        document.setFontSize(11);
+        document.text(documentHeader.subtitle, pageWidth / 2, startY, { align: 'center' });
+        startY += 17;
+      }
+      const fields = documentHeader.fields || [];
+      if (fields.length) {
+        startY += 14;
+        if (documentHeader.metadataStyle === 'compact') {
+          const columns = Math.min(fields.length, Math.max(1, Number(documentHeader.columns) || 3));
+          const leftMargin = 32;
+          const columnWidth = (pageWidth - leftMargin * 2) / columns;
+          for (let offset = 0; offset < fields.length; offset += columns) {
+            let rowHeight = 32;
+            fields.slice(offset, offset + columns).forEach((field, columnIndex) => {
+              const x = leftMargin + columnIndex * columnWidth;
+              document.setFont('helvetica', 'normal');
+              document.setFontSize(8);
+              document.setTextColor(130, 142, 160);
+              const labelLines = document.splitTextToSize(
+                String(field.label || '').toUpperCase(),
+                columnWidth - 12
+              );
+              document.text(labelLines, x, startY);
+              document.setFont('helvetica', 'bold');
+              document.setFontSize(10);
+              document.setTextColor(30, 41, 59);
+              const valueLines = document.splitTextToSize(
+                String(field.value || ''),
+                columnWidth - 12
+              );
+              const valueY = startY + labelLines.length * 9 + 3;
+              document.text(valueLines, x, valueY);
+              rowHeight = Math.max(rowHeight, labelLines.length * 9 + valueLines.length * 12 + 8);
+            });
+            startY += rowHeight + 4;
+          }
+          document.setTextColor(0, 0, 0);
+        } else {
+          const columnWidth = pageWidth / fields.length;
+          fields.forEach((field, index) => {
+            const x = columnWidth * index + columnWidth / 2;
+            document.setFont('helvetica', 'bold');
+            document.setFontSize(10);
+            document.text(field.label, x, startY, { align: 'center' });
+            document.setFontSize(12);
+            document.text(String(field.value || ''), x, startY + 14, { align: 'center' });
+          });
+          startY += 34;
+        }
+      }
     } else {
       document.setFont('helvetica', 'bold');
       document.setFontSize(14);
       document.text(title, pageWidth / 2, startY, { align: 'center' });
       startY += 18;
     }
+    preamble.forEach((line) => {
+      if (!line) {
+        startY += 6;
+        return;
+      }
+      document.setFont('helvetica', 'normal');
+      document.setFontSize(9);
+      document.text(line, pageWidth / 2, startY, { align: 'center' });
+      startY += 13;
+    });
 
     autoTable(document, {
       startY: startY + 4,
       head: headRows || [headers],
       body: rows,
       theme: 'grid',
-      margin: { top: 24, right: 18, bottom: tableMarginBottom, left: 18 },
+      margin: {
+        top: 24,
+        right: 18,
+        bottom: REPORT_APPROVAL_BLOCK_ENABLED ? tableMarginBottom : 24,
+        left: 18,
+      },
       styles: {
         font: 'helvetica',
         fontSize: fontSize ?? (headers.length > 18 ? 5 : headers.length > 10 ? 6 : 8),
@@ -2673,58 +2915,60 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       horizontalPageBreakRepeat: 1,
     });
 
-    const pageHeight = document.internal.pageSize.getHeight();
-    const approvalHeight = 124;
-    let approvalY = document.lastAutoTable.finalY + 24;
-    if (approvalY + approvalHeight > pageHeight - 18) {
-      document.addPage();
-      approvalY = 36;
-    }
+    if (REPORT_APPROVAL_BLOCK_ENABLED) {
+      const pageHeight = document.internal.pageSize.getHeight();
+      const approvalHeight = 124;
+      let approvalY = document.lastAutoTable.finalY + 24;
+      if (approvalY + approvalHeight > pageHeight - 18) {
+        document.addPage();
+        approvalY = 36;
+      }
 
-    await Promise.all(signatures.map(async (signature) => {
-      const signatureDimensions = await new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
-        image.onerror = () => reject(new Error(`Could not decode ${signature.signer?.label || ''} signature image.`));
-        image.src = signature.dataUrl;
+      await Promise.all(signatures.map(async (signature) => {
+        const signatureDimensions = await new Promise((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+          image.onerror = () => reject(new Error(`Could not decode ${signature.signer?.label || ''} signature image.`));
+          image.src = signature.dataUrl;
+        });
+        const signatureColumnWidth = (pageWidth * 0.8 / 3) - 12;
+        const scale = Math.min(signatureColumnWidth / signatureDimensions.width, 46 / signatureDimensions.height);
+        const signatureWidth = signatureDimensions.width * scale;
+        const signatureHeight = signatureDimensions.height * scale;
+        const approvalColumn = signature.signer?.id === 'rhm' ? 1 : 0;
+        const approvalGroupLeft = pageWidth * 0.1;
+        const approvalColumnWidth = pageWidth * 0.8 / 3;
+        const approvalColumnCenter = approvalGroupLeft + approvalColumnWidth * (approvalColumn + 0.5);
+        document.addImage(signature.dataUrl, signature.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG',
+          approvalColumnCenter - signatureWidth / 2,
+          approvalY + 55, signatureWidth, signatureHeight);
+      }));
+
+      const approvalColumns = [
+        { name: 'LAARNI B. POMADA', role: 'Barangay Nutrition Scholar' },
+        {
+          name: 'EVANGELINE S. CANIT, RM',
+          role: signatures.find((signature) => signature.signer?.id === 'rhm')?.signer?.role || 'Rural Health Midwife',
+        },
+        { name: 'ANITA P. AURO, RN, RM', role: 'Municipal Nutrition Action Officer II' },
+      ];
+      approvalColumns.forEach(({ name, role }, index) => {
+        const label = ['PREPARED BY:', 'CHECKED:', 'NOTED:'][index];
+        const approvalGroupLeft = pageWidth * 0.1;
+        const approvalColumnWidth = pageWidth * 0.8 / 3;
+        const columnLeft = approvalGroupLeft + approvalColumnWidth * index;
+        const columnCenter = approvalGroupLeft + approvalColumnWidth * (index + 0.5);
+        document.setFont('helvetica', 'normal');
+        document.setFontSize(8);
+        document.text(label, columnLeft + 5, approvalY + 52);
+        document.setFont('helvetica', 'bold');
+        document.setFontSize(8);
+        document.text(name, columnCenter, approvalY + 101, { align: 'center' });
+        document.setFont('helvetica', 'normal');
+        document.setFontSize(7);
+        document.text(role, columnCenter, approvalY + 112, { align: 'center', maxWidth: approvalColumnWidth - 12 });
       });
-      const signatureColumnWidth = (pageWidth * 0.8 / 3) - 12;
-      const scale = Math.min(signatureColumnWidth / signatureDimensions.width, 46 / signatureDimensions.height);
-      const signatureWidth = signatureDimensions.width * scale;
-      const signatureHeight = signatureDimensions.height * scale;
-      const approvalColumn = signature.signer?.id === 'rhm' ? 1 : 0;
-      const approvalGroupLeft = pageWidth * 0.1;
-      const approvalColumnWidth = pageWidth * 0.8 / 3;
-      const approvalColumnCenter = approvalGroupLeft + approvalColumnWidth * (approvalColumn + 0.5);
-      document.addImage(signature.dataUrl, signature.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG',
-        approvalColumnCenter - signatureWidth / 2,
-        approvalY + 55, signatureWidth, signatureHeight);
-    }));
-
-    const approvalColumns = [
-      { name: 'LAARNI B. POMADA', role: 'Barangay Nutrition Scholar' },
-      {
-        name: 'EVANGELINE S. CANIT, RM',
-        role: signatures.find((signature) => signature.signer?.id === 'rhm')?.signer?.role || 'Rural Health Midwife',
-      },
-      { name: 'ANITA P. AURO, RN, RM', role: 'Municipal Nutrition Action Officer II' },
-    ];
-    approvalColumns.forEach(({ name, role }, index) => {
-      const label = ['PREPARED BY:', 'CHECKED:', 'NOTED:'][index];
-      const approvalGroupLeft = pageWidth * 0.1;
-      const approvalColumnWidth = pageWidth * 0.8 / 3;
-      const columnLeft = approvalGroupLeft + approvalColumnWidth * index;
-      const columnCenter = approvalGroupLeft + approvalColumnWidth * (index + 0.5);
-      document.setFont('helvetica', 'normal');
-      document.setFontSize(8);
-      document.text(label, columnLeft + 5, approvalY + 52);
-      document.setFont('helvetica', 'bold');
-      document.setFontSize(8);
-      document.text(name, columnCenter, approvalY + 101, { align: 'center' });
-      document.setFont('helvetica', 'normal');
-      document.setFontSize(7);
-      document.text(role, columnCenter, approvalY + 112, { align: 'center', maxWidth: approvalColumnWidth - 12 });
-    });
+    }
 
     if (preview) {
       return document.output('blob');
@@ -3259,7 +3503,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           </span>
         </div>
         <p className="mb-3 text-xs" style={{ color: mutedColor }}>
-          Barangay-wide counts: children with recorded underweight, stunted, or wasted status; pregnancy registrations not past any recorded due date; lactating women within 24 months after delivery; and infants aged 0–11 months based on date of birth.
+          Monthly records: children with underweight, stunted, or wasted status by weighing date; pregnant and lactating women by registration date; and infants aged 0–11 months by observation date and date of birth.
         </p>
         <div className="h-[280px]">
           {!activeMonthlyTrend ? (
@@ -3282,8 +3526,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                 />
                 <Legend wrapperStyle={{ color: titleColor }} />
                 <Line type="monotone" dataKey="vulnerableCases" stroke={THEME.accentPink} strokeWidth={2.5} dot={{ r: 4 }} name="Total Underweight / Stunted / Wasted Cases" />
-                <Line type="monotone" dataKey="pregnantAndLactating" stroke={THEME.accentPurple} strokeWidth={2.5} dot={{ r: 4 }} name="Pregnant & Lactating Women" />
-                <Line type="monotone" dataKey="infants" stroke="#2B9A8F" strokeWidth={2.5} dot={{ r: 4 }} name="Infants (0–11 months)" />
+                <Line type="monotone" dataKey="pregnantAndLactating" stroke={THEME.accentPurple} strokeWidth={2.5} dot={{ r: 4 }} name="Pregnant & Lactating Registrations" />
+                <Line type="monotone" dataKey="infants" stroke="#2B9A8F" strokeWidth={2.5} dot={{ r: 4 }} name="Infant Births" />
               </LineChart>
             </ResponsiveContainer>
           )}
@@ -3557,33 +3801,52 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           />
         }
         emptyMessage={searchTerm.trim() || residentPurokFilter ? 'No records match the current filters.' : 'No records yet.'}
-        exportActions={
-          <ReportExportActions
-            title="Residents Masterlist"
-            fileName="alawihao-residents"
-            headers={['Purok', 'Household Head', 'Members', 'Last Visit', 'Notes']}
-            rows={filteredResidentHouseholds.map((row) => [row.purok, row.head, row.members, row.lastVisit, row.notes])}
-            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-            onExportPdf={(signatures, options = {}) => exportPdfFile({
-              fileName: 'alawihao-residents',
-              title: 'Residents Masterlist',
-              headers: ['Purok', 'Household Head', 'Members', 'Last Visit', 'Notes'],
-              rows: filteredResidentHouseholds.map((row) => [row.purok, row.head, row.members, row.lastVisit, row.notes]),
-              signatures,
-              preview: options.preview,
-              orientation: 'landscape',
-              fontSize: 7,
-              cellPadding: 1.5,
-              tableMarginBottom: 72,
-              columnStyles: {
-                0: { cellWidth: 110 },
-                1: { cellWidth: 340 },
-                2: { cellWidth: 90 },
-                3: { cellWidth: 260 },
-              },
-            })}
-          />
-        }
+        exportActions={(visibleRows, { monthFilter } = {}) => {
+          const headers = ['Purok', 'Household Head', 'Members', 'Last Visit', 'Notes'];
+          const rows = visibleRows.map((row) => [
+            row.purok, row.head, row.members, row.lastVisit, row.notes,
+          ]);
+          const preamble = getMonthExportPreamble(monthFilter);
+          const documentHeader = {
+            title: 'Residents Masterlist',
+            fields: [
+              { label: 'Barangay', value: REPORT_META.barangay },
+              { label: 'Municipality', value: REPORT_META.municipality },
+              { label: 'Province', value: REPORT_META.province },
+            ],
+          };
+          return (
+            <ReportExportActions
+              title="Residents Masterlist"
+              fileName="alawihao-residents"
+              headers={headers}
+              rows={rows}
+              documentHeader={documentHeader}
+              preamble={preamble}
+              signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+              onExportPdf={(signatures, options = {}) => exportPdfFile({
+                fileName: 'alawihao-residents',
+                title: 'Residents Masterlist',
+                headers,
+                rows,
+                documentHeader,
+                preamble,
+                signatures,
+                preview: options.preview,
+                orientation: 'landscape',
+                fontSize: 7,
+                cellPadding: 1.5,
+                tableMarginBottom: 72,
+                columnStyles: {
+                  0: { cellWidth: 110 },
+                  1: { cellWidth: 340 },
+                  2: { cellWidth: 90 },
+                  3: { cellWidth: 260 },
+                },
+              })}
+            />
+          );
+        }}
         {...residentActions}
       />
     </div>
@@ -3648,43 +3911,45 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         showPurokFilter={false}
         emptyMessage={searchTerm.trim() ? 'No records match your search.' : 'No records yet.'}
         minTableWidth={1100}
-        exportActions={
-          <ReportExportActions
-            title="BNS Environmental Sanitation Report"
-            fileName="alawihao-environmental-sanitation-2026"
-            headers={environmentalExportHeaders}
-            rows={tableData.map((record) =>
-              environmentalColumnKeys.map((key) =>
-                record[key] ?? 0
-              )
-            )}
-            preamble={[
-              `Barangay: ${REPORT_META.barangay}`,
-              `Report Year: ${REPORT_META.reportYear}`,
-            ]}
-            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-            onExportPdf={(signatures, options = {}) => exportPdfFile({
-              fileName: 'alawihao-environmental-sanitation-2026',
-              title: 'BNS Environmental Sanitation Report',
-              headers: environmentalExportHeaders,
-              rows: tableData.map((record) =>
-                environmentalColumnKeys.map((key) =>
-                  record[key] ?? 0
-                )
-              ),
-              preamble: [
-                `Barangay: ${REPORT_META.barangay}`,
-                `Report Year: ${REPORT_META.reportYear}`,
-              ],
-              signatures,
-              preview: options.preview,
-              pageFormat: 'a3',
-              fontSize: 4,
-              cellPadding: 1.5,
-              horizontalPageBreak: false,
-            })}
-          />
-        }
+        exportActions={(visibleRows) => {
+          const rows = visibleRows.map((record) =>
+            environmentalColumnKeys.map((key) => record[key] ?? 0)
+          );
+          const documentHeader = {
+            title: 'BNS ENVIRONMENTAL SANITATION REPORT',
+            subtitle: `Barangay: ${REPORT_META.barangay}`,
+            metadataStyle: 'compact',
+            columns: 3,
+            fields: [
+              { label: 'Barangay', value: REPORT_META.barangay },
+              { label: 'Report Year', value: REPORT_META.reportYear },
+              { label: 'Municipality', value: REPORT_META.municipality },
+            ],
+          };
+          return (
+            <ReportExportActions
+              title="BNS Environmental Sanitation Report"
+              fileName="alawihao-environmental-sanitation-2026"
+              headers={environmentalExportHeaders}
+              rows={rows}
+              documentHeader={documentHeader}
+              signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+              onExportPdf={(signatures, options = {}) => exportPdfFile({
+                fileName: 'alawihao-environmental-sanitation-2026',
+                title: 'BNS Environmental Sanitation Report',
+                headers: environmentalExportHeaders,
+                rows,
+                documentHeader,
+                signatures,
+                preview: options.preview,
+                pageFormat: 'a3',
+                fontSize: 4,
+                cellPadding: 1.5,
+                horizontalPageBreak: false,
+              })}
+            />
+          );
+        }}
       />
     );
   };
@@ -3713,7 +3978,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       headRows={infantFeedingHeadRows}
       legend="Code: E — Exclusive Breastfeeding | M — Mixed Feeding | N — Not Breastfeeding"
       minTableWidth={1260}
-      reportHeader={
+      reportHeader={({ monthFilter }) => (
         <ReportHeader
           title="Uri ng Paraan ng Pagpapakain sa Sanggol"
           subtitle="Classification of Infant Feeding Practices"
@@ -3722,61 +3987,61 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
             { label: 'Barangay (Purok/Sitio/Zone/Block)', value: REPORT_META.barangay },
             { label: 'Petsa ng Pagsusumite ng Forms-B', value: REPORT_META.formsSubmitDate },
             { label: 'Pangalan ng Gumagabay sa Nanay (BNS)', value: REPORT_META.bnsGuide },
-            { label: 'Panahon ng Pagbisita — Simula', value: REPORT_META.visitPeriodStart },
-            { label: 'Panahon ng Pagbisita — Tapos', value: REPORT_META.visitPeriodEnd },
+            { label: 'Panahon ng Pagbisita — Simula', value: getMonthExportLabel(monthFilter, REPORT_META.visitPeriodStart) },
+            { label: 'Panahon ng Pagbisita — Tapos', value: getMonthExportLabel(monthFilter, REPORT_META.visitPeriodEnd) },
           ]}
         />
-      }
+      )}
       emptyMessage={searchTerm.trim() ? 'No records match your search.' : 'No records yet.'}
-      exportActions={
-        <ReportExportActions
-          title="Infant Feeding (0-8 mo)"
-          fileName="alawihao-infant-feeding"
-          headers={['No.', 'Purok', 'Date of Visit', 'Mother', 'Child', '1 Week', '1 Month', '2 Months', '3 Months', '4 Months', '5 Months', '6 Months', '7 Months', '8 Months', 'Notes']}
-          rows={filteredInfantFeeding.map((row) => [
-            row.no,
-            row.purok,
-            row.visitDate,
-            row.motherName,
-            row.childName,
-            row.week1,
-            row.month1,
-            row.month2,
-            row.month3,
-            row.month4,
-            row.month5,
-            row.month6,
-            row.month7,
-            row.month8,
-            row.notes,
-          ])}
-          signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-          onExportPdf={(signatures, options = {}) => exportPdfFile({
-          fileName: 'alawihao-infant-feeding',
-          title: 'Infant Feeding (0-8 mo)',
-          headers: ['No.', 'Purok', 'Date of Visit', 'Mother', 'Child', '1 Week', '1 Month', '2 Months', '3 Months', '4 Months', '5 Months', '6 Months', '7 Months', '8 Months', 'Notes'],
-          rows: filteredInfantFeeding.map((row) => [
-            row.no,
-            row.purok,
-            row.visitDate,
-            row.motherName,
-            row.childName,
-            row.week1,
-            row.month1,
-            row.month2,
-            row.month3,
-            row.month4,
-            row.month5,
-            row.month6,
-            row.month7,
-            row.month8,
-            row.notes,
-          ]),
-          signatures,
-          preview: options.preview,
-          })}
-        />
-      }
+      exportActions={(visibleRows, { monthFilter } = {}) => {
+        const headers = [
+          'No.', 'Purok', 'Date of Visit', 'Mother', 'Child', '1 Week', '1 Month',
+          '2 Months', '3 Months', '4 Months', '5 Months', '6 Months', '7 Months',
+          '8 Months', 'Notes',
+        ];
+        const rows = visibleRows.map((row) => [
+          row.no, row.purok, row.visitDate, row.motherName, row.childName, row.week1,
+          row.month1, row.month2, row.month3, row.month4, row.month5, row.month6,
+          row.month7, row.month8, row.notes,
+        ]);
+        const preamble = getMonthExportPreamble(monthFilter);
+        const periodLabel = getMonthExportLabel(monthFilter, REPORT_META.visitPeriodStart);
+        const documentHeader = {
+          title: 'URI NG PARAAN NG PAGPAPAKAIN SA SANGGOL',
+          subtitle: 'Classification of Infant Feeding Practices',
+          metadataStyle: 'compact',
+          columns: 3,
+          fields: [
+            { label: 'Lungsod/Munisipalidad', value: REPORT_META.municipality },
+            { label: 'Barangay (Purok/Sitio/Zone/Block)', value: REPORT_META.barangay },
+            { label: 'Petsa ng Pagsumite ng Forms-B', value: REPORT_META.formsSubmitDate },
+            { label: 'Pangalan ng Gumagabay sa Nanay (BNS)', value: REPORT_META.bnsGuide },
+            { label: 'Panahon ng Pagbisita — Simula', value: periodLabel },
+            { label: 'Panahon ng Pagbisita — Tapos', value: getMonthExportLabel(monthFilter, REPORT_META.visitPeriodEnd) },
+          ],
+        };
+        return (
+          <ReportExportActions
+            title="Infant Feeding (0-8 mo)"
+            fileName="alawihao-infant-feeding"
+            headers={headers}
+            rows={rows}
+            documentHeader={documentHeader}
+            preamble={preamble}
+            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+            onExportPdf={(signatures, options = {}) => exportPdfFile({
+              fileName: 'alawihao-infant-feeding',
+              title: 'Infant Feeding (0-8 mo)',
+              headers,
+              rows,
+              documentHeader,
+              preamble,
+              signatures,
+              preview: options.preview,
+            })}
+          />
+        );
+      }}
       {...infantFeedingActions}
     />
   );
@@ -3787,7 +4052,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     '4Ps', 'Wt.', 'Ht.', 'BMI', 'MUAC', 'Iron with Folic Acid', 'Date Delivered',
     'Postpartum Vitamin A Status', 'Postpartum Vitamin A Dose (IU)', 'Notes',
   ];
-  const lactatingExportRows = filteredLactating.map((row) => [
+  const getLactatingExportRows = (records) => records.map((row) => [
     row.no, row.purok, row.dateRegistration, row.familySerial, row.lastName, row.firstName,
     row.middleName, row.spouseName, row.contactNumber, row.birthday, row.age, row.civilStatus,
     row.philhealth, row.fourPs, row.wt, row.ht, row.bmi, row.muac, row.ironFolicAcid,
@@ -3813,6 +4078,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       }}
       monthFilterLabel="Filter Lactating Women by Date of Registration month and year"
       monthFilterEmptyLabel="DATE OF REG"
+      recordFilterSize="compact"
+      recordFilters={[
+        { key: 'philhealth', label: 'PhilHealth', options: MEMBERSHIP_REPORT_FILTER_OPTIONS },
+        { key: 'fourPs', label: '4Ps', options: MEMBERSHIP_REPORT_FILTER_OPTIONS },
+        { key: 'civilStatus', label: 'Civil Status', options: CIVIL_STATUS_REPORT_FILTER_OPTIONS },
+      ]}
       columnKeys={[
         'no',
         'purok',
@@ -3863,43 +4134,55 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         'Postpartum Vitamin A Dose (IU)',
         'Notes',
       ]}
-      reportHeader={
+      reportHeader={({ monthFilter }) => (
         <ReportHeader
           title="Masterlist Lactating Women"
           subtitle={`Barangay: ${REPORT_META.barangay}`}
           fields={[
-            { label: 'Month/Year', value: REPORT_META.monthYear },
+            { label: 'Month/Year', value: getMonthExportLabel(monthFilter, REPORT_META.monthYear) },
             { label: 'Purok', value: 'All Puroks' },
             { label: 'City/Municipality', value: REPORT_META.municipality },
             { label: 'Province', value: REPORT_META.province },
             { label: 'Barangay', value: REPORT_META.barangay },
           ]}
         />
-      }
+      )}
       emptyMessage={searchTerm.trim() ? 'No records match your search.' : 'No records yet.'}
-      onExport={() => exportPdfFile({
-        fileName: 'alawihao-lactating-women',
-        title: 'Masterlist Lactating Women',
-        headers: lactatingExportHeaders,
-        rows: lactatingExportRows,
-      })}
-      exportActions={
-        <ReportExportActions
-          title="Masterlist Lactating Women"
-          fileName="alawihao-lactating-women"
-          headers={lactatingExportHeaders}
-          rows={lactatingExportRows}
-          signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-          onExportPdf={(signatures, options = {}) => exportPdfFile({
-            fileName: 'alawihao-lactating-women',
-            title: 'Masterlist Lactating Women',
-            headers: lactatingExportHeaders,
-            rows: lactatingExportRows,
-            signatures,
-            preview: options.preview,
-          })}
-        />
-      }
+      exportActions={(visibleRows, { monthFilter, purokFilter } = {}) => {
+        const rows = getLactatingExportRows(visibleRows);
+        const documentHeader = {
+          title: 'MASTERLIST LACTATING WOMEN',
+          subtitle: `Barangay: ${REPORT_META.barangay}`,
+          metadataStyle: 'compact',
+          columns: 3,
+          fields: [
+            { label: 'Month/Year', value: getMonthExportLabel(monthFilter, REPORT_META.monthYear) },
+            { label: 'Purok', value: getPurokExportLabel(purokFilter) },
+            { label: 'City/Municipality', value: REPORT_META.municipality },
+            { label: 'Province', value: REPORT_META.province },
+            { label: 'Barangay', value: REPORT_META.barangay },
+          ],
+        };
+        return (
+          <ReportExportActions
+            title="Masterlist Lactating Women"
+            fileName="alawihao-lactating-women"
+            headers={lactatingExportHeaders}
+            rows={rows}
+            documentHeader={documentHeader}
+            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+            onExportPdf={(signatures, options = {}) => exportPdfFile({
+              fileName: 'alawihao-lactating-women',
+              title: 'Masterlist Lactating Women',
+              headers: lactatingExportHeaders,
+              rows,
+              documentHeader,
+              signatures,
+              preview: options.preview,
+            })}
+          />
+        );
+      }}
       minTableWidth={1700}
       {...lactatingActions}
     />
@@ -3925,6 +4208,12 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       }}
       monthFilterLabel="Filter Pregnant Women by Date of Registration month and year"
       monthFilterEmptyLabel="DATE OF REG"
+      recordFilterSize="compact"
+      recordFilters={[
+        { key: 'philhealth', label: 'PhilHealth', options: MEMBERSHIP_REPORT_FILTER_OPTIONS },
+        { key: 'fourPs', label: '4Ps', options: MEMBERSHIP_REPORT_FILTER_OPTIONS },
+        { key: 'civilStatus', label: 'Civil Status', options: CIVIL_STATUS_REPORT_FILTER_OPTIONS },
+      ]}
       columnKeys={[
         'no',
         'purok',
@@ -3951,99 +4240,68 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         'notes',
       ]}
       headRows={pregnantWomenHeadRows}
-      reportHeader={
+      reportHeader={({ monthFilter }) => (
         <ReportHeader
           title="Masterlist of Pregnant Women"
           subtitle={`Barangay: ${REPORT_META.barangay}`}
           fields={[
             { label: 'LGU', value: REPORT_META.municipality },
-            { label: 'Month', value: REPORT_META.monthYear },
+            { label: 'Month', value: getMonthExportLabel(monthFilter, REPORT_META.monthYear) },
             { label: 'City/Municipality', value: REPORT_META.municipality },
             { label: 'Province', value: REPORT_META.province },
             { label: 'Barangay', value: REPORT_META.barangay },
           ]}
         />
-      }
+      )}
       emptyMessage={searchTerm.trim() ? 'No records match your search.' : 'No records yet.'}
-      exportActions={
-        <ReportExportActions
-          title="Masterlist of Pregnant Women"
-          fileName="alawihao-pregnant-women"
-          headers={['No.', 'Purok', 'Date Registration', 'Family Serial No.', 'Last Name', 'First Name', 'Middle Name', 'Spouse', 'Contact', 'Birthday', 'Age', 'Civil Status', 'LMP', 'Expected Delivery', 'PhilHealth', '4Ps', 'Wt', 'Ht', 'BMI', 'MUAC', 'Given Iron with Folic Acid for', 'Amount of Tabs', 'Notes']}
-          rows={filteredPregnant.map((row) => [
-            row.no,
-            row.purok,
-            row.dateRegistration,
-            row.familySerial,
-            row.lastName,
-            row.firstName,
-            row.middleName,
-            row.spouseName,
-            row.contactNumber,
-            row.birthday,
-            row.age,
-            row.civilStatus,
-            row.lmp,
-            row.expectedDelivery,
-            row.philhealth,
-            row.fourPs,
-            row.wt,
-            row.ht,
-            row.bmi,
-            row.muac,
-            row.ironFolicAcidType,
-            row.ironFolicAcid,
-            row.notes,
-          ])}
-          signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-          onExportPdf={(signatures, options = {}) => exportPdfFile({
-            fileName: 'alawihao-pregnant-women',
-            title: 'Masterlist of Pregnant Women',
-            headers: ['No.', 'Purok', 'Date Registration', 'Family Serial No.', 'Last Name', 'First Name', 'Middle Name', 'Spouse', 'Contact', 'Birthday', 'Age', 'Civil Status', 'LMP', 'Expected Delivery', 'PhilHealth', '4Ps', 'Wt', 'Ht', 'BMI', 'MUAC', 'Given Iron with Folic Acid for', 'Amount of Tabs', 'Notes'],
-            rows: filteredPregnant.map((row) => [
-              row.no, row.purok, row.dateRegistration, row.familySerial, row.lastName,
-              row.firstName, row.middleName, row.spouseName, row.contactNumber,
-              row.birthday, row.age, row.civilStatus, row.lmp, row.expectedDelivery,
-              row.philhealth, row.fourPs, row.wt, row.ht, row.bmi, row.muac,
-              row.ironFolicAcidType, row.ironFolicAcid, row.notes,
-            ]),
-            signatures,
-            preview: options.preview,
-          })}
-        />
-      }
-      onExport={() =>
-        exportPdfFile({
-          fileName: 'alawihao-pregnant-women',
-          title: 'Masterlist of Pregnant Women',
-          headers: ['No.', 'Purok', 'Date Registration', 'Family Serial No.', 'Last Name', 'First Name', 'Middle Name', 'Spouse', 'Contact', 'Birthday', 'Age', 'Civil Status', 'LMP', 'Expected Delivery', 'PhilHealth', '4Ps', 'Wt', 'Ht', 'BMI', 'MUAC', 'Given Iron with Folic Acid for', 'Amount of Tabs', 'Notes'],
-          rows: filteredPregnant.map((row) => [
-            row.no,
-            row.purok,
-            row.dateRegistration,
-            row.familySerial,
-            row.lastName,
-            row.firstName,
-            row.middleName,
-            row.spouseName,
-            row.contactNumber,
-            row.birthday,
-            row.age,
-            row.civilStatus,
-            row.lmp,
-            row.expectedDelivery,
-            row.philhealth,
-            row.fourPs,
-            row.wt,
-            row.ht,
-            row.bmi,
-            row.muac,
-            row.ironFolicAcidType,
-            row.ironFolicAcid,
-            row.notes,
-          ]),
-        })
-      }
+      exportActions={(visibleRows, { monthFilter } = {}) => {
+        const headers = [
+          'No.', 'Purok', 'Date Registration', 'Family Serial No.', 'Last Name',
+          'First Name', 'Middle Name', 'Spouse', 'Contact', 'Birthday', 'Age',
+          'Civil Status', 'LMP', 'Expected Delivery', 'PhilHealth', '4Ps', 'Wt',
+          'Ht', 'BMI', 'MUAC', 'Given Iron with Folic Acid for', 'Amount of Tabs',
+          'Notes',
+        ];
+        const rows = visibleRows.map((row) => [
+          row.no, row.purok, row.dateRegistration, row.familySerial, row.lastName,
+          row.firstName, row.middleName, row.spouseName, row.contactNumber,
+          row.birthday, row.age, row.civilStatus, row.lmp, row.expectedDelivery,
+          row.philhealth, row.fourPs, row.wt, row.ht, row.bmi, row.muac,
+          row.ironFolicAcidType, row.ironFolicAcid, row.notes,
+        ]);
+        const documentHeader = {
+          title: 'MASTERLIST OF PREGNANT WOMEN',
+          subtitle: `Barangay: ${REPORT_META.barangay}`,
+          metadataStyle: 'compact',
+          columns: 3,
+          fields: [
+            { label: 'LGU', value: REPORT_META.municipality },
+            { label: 'Month', value: getMonthExportLabel(monthFilter, REPORT_META.monthYear) },
+            { label: 'City/Municipality', value: REPORT_META.municipality },
+            { label: 'Province', value: REPORT_META.province },
+            { label: 'Barangay', value: REPORT_META.barangay },
+          ],
+        };
+        return (
+          <ReportExportActions
+            title="Masterlist of Pregnant Women"
+            fileName="alawihao-pregnant-women"
+            headers={headers}
+            rows={rows}
+            documentHeader={documentHeader}
+            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+            onExportPdf={(signatures, options = {}) => exportPdfFile({
+              fileName: 'alawihao-pregnant-women',
+              title: 'Masterlist of Pregnant Women',
+              headers,
+              rows,
+              documentHeader,
+              signatures,
+              preview: options.preview,
+            })}
+          />
+        );
+      }}
       minTableWidth={2000}
       {...pregnantActions}
     />
@@ -4055,7 +4313,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     'Iron Drops for LBW/Preterm', 'Given Vitamin A', 'Vitamin A Dose (IU)',
     'Fully Immunized (9–12 months)', 'Newborn Babies', 'Remarks',
   ];
-  const natalityExportRows = filteredNatality.map((row) => [
+  const getNatalityExportRows = (records) => records.map((row) => [
     row.no, row.purok, row.motherName, row.motherBirthday, row.motherAge, row.childName, row.sex, row.dob, row.birthWeight,
     row.dow, row.aim, row.length, row.weight, row.height, row.wA, row.hA, row.wLH,
     row.ironStatus, row.vitaminA, row.vitaminACount, row.fullyImmunized,
@@ -4070,6 +4328,9 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         return [raw.month, row.month, raw.dow, raw.created_at].find((value) => value && value !== '—');
       }}
       monthFilterLabel="Filter Monthly Natality by Month and year"
+      recordFilters={[
+        { key: 'sex', label: 'Child sex', options: CHILD_SEX_REPORT_FILTER_OPTIONS },
+      ]}
       recordCategory="monthlynatal"
       allowView
       scrollToRecordId={notificationTarget?.tab === 'monthlyNatality' ? notificationTarget.rowId : undefined}
@@ -4083,40 +4344,54 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       onPurokFilterChange={setAdminPurokFilter}
       columnKeys={['no', 'purok', 'motherName', 'motherBirthday', 'motherAge', 'childName', 'sex', 'dob', 'birthWeight', 'dow', 'aim', 'length', 'weight', 'height', 'wA', 'hA', 'wLH', 'ironStatus', 'vitaminA', 'vitaminACount', 'fullyImmunized', 'newbornBabies', 'remarks']}
       headRows={monthlyNatalityHeadRows}
-      reportHeader={
+      reportHeader={({ monthFilter }) => (
         <ReportHeader
           title="Monthly Natality with Weight, Length & Height"
           subtitle={`Barangay ${REPORT_META.barangay}`}
           fields={[
-            { label: 'Month', value: REPORT_META.monthYear },
+            { label: 'Month', value: getMonthExportLabel(monthFilter, REPORT_META.monthYear) },
             { label: 'Barangay', value: REPORT_META.barangay },
           ]}
         />
-      }
+      )}
       emptyMessage={searchTerm.trim() ? 'No records match your search.' : 'No records yet.'}
-      onExport={() => exportPdfFile({
-        fileName: 'alawihao-monthly-natality',
-        title: 'Monthly Natality',
-        headers: natalityExportHeaders,
-        rows: natalityExportRows,
-      })}
-      exportActions={
-        <ReportExportActions
-          title="Monthly Natality"
-          fileName="alawihao-monthly-natality"
-          headers={natalityExportHeaders}
-          rows={natalityExportRows}
-          signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-          onExportPdf={(signatures, options = {}) => exportPdfFile({
-            fileName: 'alawihao-monthly-natality',
-            title: 'Monthly Natality',
-            headers: natalityExportHeaders,
-            rows: natalityExportRows,
-            signatures,
-            preview: options.preview,
-          })}
-        />
-      }
+      exportActions={(visibleRows, { monthFilter } = {}) => {
+        const rows = getNatalityExportRows(visibleRows);
+        const documentHeader = {
+          title: 'MONTHLY NATALITY WITH WEIGHT, LENGTH & HEIGHT',
+          subtitle: `Barangay ${REPORT_META.barangay}`,
+          metadataStyle: 'compact',
+          columns: 2,
+          fields: [
+            { label: 'Month', value: getMonthExportLabel(monthFilter, REPORT_META.monthYear) },
+            { label: 'Barangay', value: REPORT_META.barangay },
+          ],
+        };
+        return (
+          <ReportExportActions
+            title="Monthly Natality"
+            fileName="alawihao-monthly-natality"
+            headers={natalityExportHeaders}
+            rows={rows}
+            documentHeader={documentHeader}
+            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+            onExportPdf={(signatures, options = {}) => exportPdfFile({
+              fileName: 'alawihao-monthly-natality',
+              title: 'Monthly Natality',
+              headers: natalityExportHeaders,
+              rows,
+              documentHeader,
+              signatures,
+              preview: options.preview,
+              pageFormat: 'a3',
+              orientation: 'landscape',
+              fontSize: 7,
+              cellPadding: 2,
+              horizontalPageBreak: false,
+            })}
+          />
+        );
+      }}
       minTableWidth={1900}
       {...natalityActions}
     />
@@ -4209,58 +4484,70 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
           `Batch ${monthlyReportBatch}: ${monthlyReportBatchMonths.join(', ')}`,
         ],
       })}
-      exportActions={
-        <ReportExportActions
-          title="Essential Health Services Monthly Report"
-          fileName={monthlyReportFileName}
-          headers={monthlyReportExportHeaders}
-          rows={monthlyReportExportRows}
-          sectionRowLabels={monthlyReportSectionRowLabels}
-          preamble={[
-            'SUB-TASK GROUP SOCIAL RECOVERY & SUB-TASK UNIT ESSENTIAL HEALTH SERVICES',
-            `Barangay: ${REPORT_META.barangay} | Year: ${REPORT_META.reportYear}`,
-            `Batch ${monthlyReportBatch}: ${monthlyReportBatchMonths.join(', ')}`,
-          ]}
-          signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
-          enableEmail
-          onExportPdf={(signatures, options = {}) => exportPdfFile({
-            fileName: 'alawihao-essential-health-services-2026',
-            title: 'Essential Health Services Monthly Report',
-            headers: monthlyReportExportHeaders,
-            rows: monthlyReportExportRows,
-            sectionRowLabels: monthlyReportSectionRowLabels,
-            signatures,
-            preview: options.preview,
-            preamble: [
-              'SUB-TASK GROUP SOCIAL RECOVERY & SUB-TASK UNIT ESSENTIAL HEALTH SERVICES',
-              `Barangay: ${REPORT_META.barangay} | Year: ${REPORT_META.reportYear}`,
-              `Batch ${monthlyReportBatch}: ${monthlyReportBatchMonths.join(', ')}`,
-            ],
-          })}
-          onSendEmail={async (emailDetails) => {
-            const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-            if (sessionError || !session?.access_token) {
-              throw new Error('Your sign-in session expired. Sign in again before sending the report.');
-            }
-            const response = await fetch(
-              import.meta.env.VITE_REPORT_EMAIL_API_URL || '/api/reports/email',
-              {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${session.access_token}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(emailDetails),
+      exportActions={(visibleRows, { selectedYear, selectedQuarter, monthNames }) => {
+        const headers = [
+          'Indicator',
+          `${monthNames[0]} Male`, `${monthNames[0]} Female`,
+          `${monthNames[1]} Male`, `${monthNames[1]} Female`,
+          `${monthNames[2]} Male`, `${monthNames[2]} Female`,
+          'Total Male', 'Total Female',
+        ];
+        const rows = visibleRows.map((row) => [
+          row.indicator || row.subcategory,
+          ...(row.isHeader
+            ? ['', '', '', '', '', '', '', '']
+            : [row.m1M, row.m1F, row.m2M, row.m2F, row.m3M, row.m3F, row.tM, row.tF]),
+        ]);
+        const preamble = [
+          'SUB-TASK GROUP SOCIAL RECOVERY & SUB-TASK UNIT ESSENTIAL HEALTH SERVICES',
+          `Barangay: ${REPORT_META.barangay} | Year: ${selectedYear}`,
+          `Batch ${selectedQuarter}: ${monthNames.join(', ')}`,
+        ];
+        return (
+          <ReportExportActions
+            title="Essential Health Services Monthly Report"
+            fileName={monthlyReportFileName}
+            headers={headers}
+            rows={rows}
+            sectionRowLabels={monthlyReportSectionRowLabels}
+            preamble={preamble}
+            signatureOptions={BNS_RHM_SIGNATURE_OPTIONS}
+            enableEmail
+            onExportPdf={(signatures, options = {}) => exportPdfFile({
+              fileName: 'alawihao-essential-health-services-2026',
+              title: 'Essential Health Services Monthly Report',
+              headers,
+              rows,
+              sectionRowLabels: monthlyReportSectionRowLabels,
+              signatures,
+              preview: options.preview,
+              preamble,
+            })}
+            onSendEmail={async (emailDetails) => {
+              const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+              if (sessionError || !session?.access_token) {
+                throw new Error('Your sign-in session expired. Sign in again before sending the report.');
               }
-            );
-            const result = await response.json().catch(() => null);
-            if (!response.ok) {
-              throw new Error(result?.error || `Could not send report email (HTTP ${response.status}).`);
-            }
-            if (!result?.sent) throw new Error('The email service did not confirm delivery.');
-          }}
-        />
-      }
+              const response = await fetch(
+                import.meta.env.VITE_REPORT_EMAIL_API_URL || '/api/reports/email',
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${session.access_token}`,
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify(emailDetails),
+                }
+              );
+              const result = await response.json().catch(() => null);
+              if (!response.ok) {
+                throw new Error(result?.error || `Could not send report email (HTTP ${response.status}).`);
+              }
+              if (!result?.sent) throw new Error('The email service did not confirm delivery.');
+            }}
+          />
+        );
+      }}
     />
   );
 
@@ -4410,9 +4697,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       {adminFormCategory && AdminCategoryForm && (
         <div
           className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/55 p-3 sm:p-6"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeCategoryForm();
-          }}
         >
           <section
             role="dialog"
@@ -4452,12 +4736,6 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       {deletionRequestTarget && (
         <div
           className="fixed inset-0 z-[2200] flex items-center justify-center bg-slate-950/55 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !deletionConfirmationBusy) {
-              setDeletionRequestTarget(null);
-              setDeletionConfirmationError('');
-            }
-          }}
         >
           <section
             role="dialog"
@@ -4482,9 +4760,9 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              <button
+              <CancelConfirmationButton
                 type="button"
-                onClick={() => {
+                onConfirm={() => {
                   setDeletionRequestTarget(null);
                   setDeletionConfirmationError('');
                 }}
@@ -4492,7 +4770,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
                 className="rounded-xl bg-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
               >
                 Cancel
-              </button>
+              </CancelConfirmationButton>
               <button
                 type="button"
                 onClick={() => void confirmBhwAccountDeletion()}
@@ -4510,7 +4788,9 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
         title={adminConfirmation?.title || 'Confirm changes'}
         message={adminConfirmation?.message}
         confirmLabel={adminConfirmation?.confirmLabel || (adminEditingRecord ? 'Save changes' : 'Save')}
+        cancelLabel={adminConfirmation?.cancelLabel}
         alternateConfirmLabel={adminConfirmation?.alternateConfirmLabel}
+        showCancel={adminConfirmation?.showCancel}
         highlightDuplicateFields={adminConfirmation?.highlightDuplicateFields}
         destructive={adminConfirmation?.destructive}
         busy={adminConfirmationBusy}

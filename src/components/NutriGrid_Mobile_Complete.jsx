@@ -52,7 +52,6 @@ import {
   sortRecordsNewestFirst,
   toAdminEnvironmental,
 } from '../utils/bnsStorage';
-import { digitsOnly } from '../utils/contactNumber';
 import { formatVitaminADose } from '../utils/vitaminA';
 import {
   signInWithSupabase,
@@ -99,7 +98,9 @@ import { calculateMonthlyTrend } from '../utils/recordTrends';
 import { calculateAgeInYears } from '../utils/childGrowth';
 import {
   findRecordDuplicate,
+  findResidentFormDuplicate,
   getDuplicateRecordName,
+  getResidentMiddleNameDuplicateMessage,
   getRecordCategoryLabel,
   updateDuplicateRecord,
 } from '../utils/recordDuplicates';
@@ -112,12 +113,15 @@ import {
 } from '../utils/activityLogService';
 import BnsSearchBar from './BnsSearchBar';
 import WelcomePage from './WelcomePage';
+import PhilippinePhoneInput from './PhilippinePhoneInput';
 import SignInPage from './SignInPage';
 import AdminDashboard from './AdminDashboard';
 import SideMenu from './SideMenu';
 import ForgotPassword from './ForgotPassword';
+import { isPasswordRecoveryUrl } from '../utils/passwordRecovery';
 import { supabase } from '../utils/supabaseClient';
 import ConfirmActionDialog from './ConfirmActionDialog';
+import CancelConfirmationButton from './CancelConfirmationButton';
 import RecordSyncStatus from './RecordSyncStatus';
 import {
   EnvironmentalSanitationForm,
@@ -2526,9 +2530,9 @@ const HomeScreen = ({
           </h2>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-3">
           {filteredCategories.length === 0 && q ? (
-            <p className="col-span-3 text-center text-sm text-gray-500 py-6">
+            <p className="col-span-full text-center py-6 text-sm text-gray-500">
               No categories or records match “{searchQuery.trim()}”.
             </p>
           ) : null}
@@ -2539,17 +2543,28 @@ const HomeScreen = ({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory((current) => (current === cat.id ? null : cat.id))}
-                className={`rounded-2xl p-3 flex flex-col items-center text-center min-h-[108px] shadow-sm transition-all duration-200 hover:-translate-y-0.5 active:-translate-y-0.5 hover:shadow-md active:shadow-md ring-2 ${
+                className={`flex h-[102px] min-h-0 w-full min-w-0 flex-col items-center justify-center overflow-hidden rounded-2xl border px-1 py-2 text-center shadow-[0_4px_12px_rgba(219,39,119,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_8px_18px_rgba(219,39,119,0.14)] active:-translate-y-0.5 active:shadow-md ring-2 sm:h-[116px] sm:rounded-[22px] sm:px-2 sm:py-3 lg:h-[132px] ${
                   isSelected ? 'ring-offset-2' : 'ring-transparent'
                 }`}
                 style={{
                   backgroundColor: cat.bgColor,
+                  borderColor: `${cat.accentColor}30`,
                   ...(isSelected ? { '--tw-ring-color': cat.accentColor } : {}),
                 }}
               >
-                <span className="text-3xl mb-1.5 leading-none">{cat.emoji}</span>
-                <span className="text-[10px] font-semibold text-gray-800 leading-tight line-clamp-2">{cat.name}</span>
-                <span className="text-xs font-bold text-gray-600 mt-1">{cat.count}</span>
+                <img
+                  src={`/category-icons/${cat.iconFile}`}
+                  alt=""
+                  aria-hidden="true"
+                  draggable="false"
+                  className="mb-1 h-10 w-10 shrink-0 object-contain sm:h-11 sm:w-11 lg:h-12 lg:w-12"
+                />
+                <span className="line-clamp-2 min-w-0 break-words px-0.5 text-[9px] font-extrabold uppercase leading-tight tracking-wide text-[#3E174B] sm:px-1 sm:text-[10px]">
+                  {cat.name}
+                </span>
+                <span className="mt-1 shrink-0 text-[12px] font-extrabold leading-none text-[#3E174B] sm:text-sm">
+                  {cat.count}
+                </span>
               </button>
             );
           })}
@@ -2778,14 +2793,14 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
   return (
     <div className="min-h-screen bg-slate-50 pb-8">
       <header className="flex items-center gap-3 border-t-4 border-pink-200 bg-white px-4 py-4 shadow-sm">
-        <button
+        <CancelConfirmationButton
           type="button"
-          onClick={onCancel}
+          onConfirm={onCancel}
           className="rounded-full p-2 text-gray-700 hover:bg-gray-100"
           aria-label="Back to dashboard"
         >
           <ChevronLeft size={20} />
-        </button>
+        </CancelConfirmationButton>
         <h1 className="text-xl font-bold text-gray-900">Profile</h1>
       </header>
 
@@ -2837,13 +2852,13 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
             >
               Save Changes
             </button>
-            <button
+            <CancelConfirmationButton
               type="button"
-              onClick={onCancel}
+              onConfirm={onCancel}
               className="w-full rounded-xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200"
             >
               Cancel
-            </button>
+            </CancelConfirmationButton>
           </div>
         </form>
 
@@ -2889,15 +2904,15 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
                   Your account will be deleted only after an Admin confirms the request. Your health records and activity history will remain in the Admin Dashboard and Supabase. Enter your password to confirm the request.
                 </p>
               </div>
-              <button
+              <CancelConfirmationButton
                 type="button"
-                onClick={() => setShowDeleteDialog(false)}
+                onConfirm={() => setShowDeleteDialog(false)}
                 disabled={isDeletingAccount}
                 className="rounded-full p-1 text-gray-500 hover:bg-gray-100"
                 aria-label="Close delete account dialog"
               >
                 <X size={20} />
-              </button>
+              </CancelConfirmationButton>
             </div>
             <label className="block">
               <span className="mb-2 block text-sm font-semibold text-gray-700">Password</span>
@@ -2924,14 +2939,14 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
             </label>
             {deleteError && <p role="alert" className="text-sm font-medium text-red-700">{deleteError}</p>}
             <div className="flex gap-3">
-              <button
+              <CancelConfirmationButton
                 type="button"
-                onClick={() => setShowDeleteDialog(false)}
+                onConfirm={() => setShowDeleteDialog(false)}
                 disabled={isDeletingAccount}
                 className="flex-1 rounded-xl bg-slate-100 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
               >
                 Cancel
-              </button>
+              </CancelConfirmationButton>
               <button
                 type="submit"
                 disabled={isDeletingAccount || !deletePassword}
@@ -2951,6 +2966,7 @@ const ProfileScreen = ({ user, onSave, onCancel, onResetPassword, onDeleteAccoun
 const NutriGridMobile = () => {
   // Authentication States
   const [appState, setAppState] = useState('loading'); // loading, welcome, signin, app
+  const [passwordRecoveryOpen, setPasswordRecoveryOpen] = useState(() => isPasswordRecoveryUrl());
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
 
@@ -3143,7 +3159,7 @@ const NutriGridMobile = () => {
         setAppState('welcome');
       }
     };
-    void restoreAuthentication();
+    if (!isPasswordRecoveryUrl()) void restoreAuthentication();
 
     return () => {
       window.removeEventListener('online', handleOnline);
@@ -3160,6 +3176,17 @@ const NutriGridMobile = () => {
 
   const handleWelcomeComplete = () => {
     setAppState('signin');
+  };
+
+  const closePasswordRecovery = (signOut = false) => {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    setPasswordRecoveryOpen(false);
+    setAppState('signin');
+    if (signOut) {
+      void supabase.auth.signOut().then(({ error }) => {
+        if (error) console.error('Could not sign out after leaving password recovery:', error);
+      });
+    }
   };
 
   const completeSignIn = (userData, { restoring = false } = {}) => {
@@ -3314,6 +3341,57 @@ const NutriGridMobile = () => {
       );
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('storage', enforceTimeout);
+    };
+  }, [isAuthenticated, currentUser?.id, currentUser?.role]);
+
+  useEffect(() => {
+    const userId = currentUser?.id;
+    if (!isAuthenticated || !userId || currentUser?.role?.toLowerCase() !== 'field_worker') {
+      return undefined;
+    }
+
+    let checkInProgress = false;
+    let logoutStarted = false;
+    const verifyAccount = async () => {
+      if (!navigator.onLine || checkInProgress || logoutStarted) return;
+      checkInProgress = true;
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (
+          error &&
+          ([401, 403, 404].includes(error.status) ||
+            ['user_not_found', 'user_banned', 'session_not_found', 'bad_jwt'].includes(error.code) ||
+            /user.*(not found|does not exist|deleted)|session not found|invalid jwt/i.test(error.message || ''))
+        ) {
+          logoutStarted = true;
+          await performLogout('Your account is no longer available. Please contact the admin.');
+        } else if (!error && !data.user) {
+          logoutStarted = true;
+          await performLogout('Your account is no longer available. Please contact the admin.');
+        } else if (error) {
+          console.warn('Could not verify the BHW account status:', error.message);
+        } else if (data.user.id !== userId) {
+          logoutStarted = true;
+          await performLogout('Your sign-in session changed. Please sign in again.');
+        }
+      } catch (error) {
+        console.warn('Could not verify the BHW account status:', error);
+      } finally {
+        checkInProgress = false;
+      }
+    };
+
+    const interval = window.setInterval(() => void verifyAccount(), 30000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void verifyAccount();
+    };
+    void verifyAccount();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', verifyAccount);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', verifyAccount);
     };
   }, [isAuthenticated, currentUser?.id, currentUser?.role]);
 
@@ -3660,10 +3738,43 @@ const NutriGridMobile = () => {
     const submittedFormData = formData.category === 'residents'
       ? {
           ...formData,
-          household_head: sanitizePersonName(formData.household_head).trim(),
+          household_head: sanitizePersonName(formData.household_head, { allowPeriod: true }).trim(),
         }
       : formData;
     const categoryLabel = getRecordCategoryLabel(submittedFormData.category);
+    if (editingRecord && submittedFormData.category === 'residents') {
+      const duplicate = findResidentFormDuplicate(
+        submittedFormData,
+        getRecords(storageKeyForCategory('residents')),
+        { ignoreId: editingRecord.id }
+      );
+      if (duplicate) {
+        if (duplicate.type === 'different-middle-name') {
+          requestConfirmation(
+            getResidentMiddleNameDuplicateMessage(submittedFormData),
+            () => saveCategoryForm(submittedFormData),
+            {
+              title: 'Possible Duplicate Household',
+              confirmLabel: 'Yes, Save Anyway',
+              cancelLabel: 'Cancel / Review',
+            }
+          );
+        } else {
+          const existingPurok = duplicate.record.purok || 'the existing Purok';
+          requestConfirmation(
+            `A matching record for ${getDuplicateRecordName('residents', submittedFormData)} already exists in ${existingPurok}. Duplicate records are view-only in the PWA.`,
+            () => {},
+            {
+              title: 'DUPLICATE RECORD',
+              confirmLabel: 'OK',
+              showCancel: false,
+              highlightDuplicateFields: true,
+            }
+          );
+        }
+        return;
+      }
+    }
     if (editingRecord) {
       requestConfirmation(
         `Are you sure you want to update this ${categoryLabel}?`,
@@ -3674,17 +3785,33 @@ const NutriGridMobile = () => {
     }
 
     const key = storageKeyForCategory(submittedFormData.category);
-    const duplicate = findRecordDuplicate(
-      submittedFormData.category,
-      submittedFormData,
-      getRecords(key),
-      { includeEnvironmental: submittedFormData.category === 'environmental' }
-    );
+    const records = getRecords(key);
+    const duplicate = submittedFormData.category === 'residents'
+      ? findResidentFormDuplicate(submittedFormData, records)
+      : findRecordDuplicate(
+          submittedFormData.category,
+          submittedFormData,
+          records,
+          { includeEnvironmental: submittedFormData.category === 'environmental' }
+        );
     if (!duplicate) {
       requestConfirmation(
         `Are you sure you want to save this ${categoryLabel}?`,
         () => saveCategoryForm(submittedFormData),
         { title: `SAVE NEW ${categoryLabel.toUpperCase()}?`, confirmLabel: 'SAVE' }
+      );
+      return;
+    }
+
+    if (duplicate.type === 'different-middle-name') {
+      requestConfirmation(
+        getResidentMiddleNameDuplicateMessage(submittedFormData),
+        () => saveCategoryForm(submittedFormData),
+        {
+          title: 'Possible Duplicate Household',
+          confirmLabel: 'Yes, Save Anyway',
+          cancelLabel: 'Cancel / Review',
+        }
       );
       return;
     }
@@ -3778,12 +3905,12 @@ const NutriGridMobile = () => {
   };
 
   const DASHBOARD_CATEGORIES = [
-    { id: 'residents', name: 'Residents', emoji: '👥', gradient: 'from-blue-500 to-blue-700', bgColor: '#eff6ff', accentColor: '#1d4ed8', count: 245 },
-    { id: 'environmental', name: 'Environmental Sanitation', emoji: '🌍', gradient: 'from-emerald-500 to-green-700', bgColor: '#ecfdf5', accentColor: '#047857', count: 89 },
-    { id: 'infantfeeding', name: 'Infant Feeding', emoji: '🍼', gradient: 'from-violet-500 to-purple-700', bgColor: '#f3e8ff', accentColor: '#6d28d9', count: 142 },
-    { id: 'lactatingwoman', name: 'Lactating Woman', emoji: '❤️', gradient: 'from-rose-500 to-red-600', bgColor: '#fff1f2', accentColor: '#be123c', count: 35 },
-    { id: 'pregnantwoman', name: 'Pregnant Woman', emoji: '🤰', gradient: 'from-pink-400 to-rose-500', bgColor: '#fce7f3', accentColor: '#be185d', count: 28 },
-    { id: 'monthlynatal', name: 'Monthly Natality', emoji: '📅', gradient: 'from-amber-400 to-yellow-600', bgColor: '#fef3c7', accentColor: '#b45309', count: 12 },
+    { id: 'residents', name: 'Residents', iconFile: '01-residents-blue.png', gradient: 'from-blue-500 to-blue-700', bgColor: '#eff6ff', accentColor: '#1d4ed8', count: 245 },
+    { id: 'environmental', name: 'Environmental Sanitation', iconFile: '02-environmental-sanitation-green.png', gradient: 'from-emerald-500 to-green-700', bgColor: '#ecfdf5', accentColor: '#047857', count: 89 },
+    { id: 'infantfeeding', name: 'Infant Feeding', iconFile: '03-infant-feeding-violet.png', gradient: 'from-violet-500 to-purple-700', bgColor: '#f3e8ff', accentColor: '#6d28d9', count: 142 },
+    { id: 'lactatingwoman', name: 'Lactating Woman', iconFile: '04-lactating-woman-red.png', gradient: 'from-rose-500 to-red-600', bgColor: '#fff1f2', accentColor: '#be123c', count: 35 },
+    { id: 'pregnantwoman', name: 'Pregnant Woman', iconFile: '05-pregnant-woman-pink.png', gradient: 'from-pink-400 to-rose-500', bgColor: '#fce7f3', accentColor: '#be185d', count: 28 },
+    { id: 'monthlynatal', name: 'Monthly Natality', iconFile: '06-monthly-natality-yellow.png', gradient: 'from-amber-400 to-yellow-600', bgColor: '#fef3c7', accentColor: '#b45309', count: 12 },
   ];
 
   const savedRecords = useMemo(
@@ -4008,15 +4135,10 @@ const NutriGridMobile = () => {
             <label className="block text-sm font-semibold text-gray-700 mb-2">
               Contact Number
             </label>
-            <input
-              type="tel"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              autoComplete="tel"
+            <PhilippinePhoneInput
               value={formData.contact_number}
-              onChange={(e) => setFormData({...formData, contact_number: digitsOnly(e.target.value)})}
-              className="w-full px-4 py-3 border-2 border-purple-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-base"
-              placeholder="09171234567"
+              onChange={(value) => setFormData({...formData, contact_number: value})}
+              className="w-full border-2 border-purple-300 rounded-lg focus-within:ring-2 focus-within:ring-purple-500 focus-within:border-purple-500 text-base"
             />
           </div>
 
@@ -4179,6 +4301,15 @@ const NutriGridMobile = () => {
   // MAIN RENDER
   // ====================================================================
 
+  if (passwordRecoveryOpen) {
+    return (
+      <ForgotPassword
+        onBack={() => closePasswordRecovery(true)}
+        onDone={() => closePasswordRecovery()}
+      />
+    );
+  }
+
   if (appState === 'loading') {
     return <div className="min-h-screen bg-white" aria-label="Restoring local sign-in" />;
   }
@@ -4339,6 +4470,7 @@ const NutriGridMobile = () => {
           title={pendingConfirmation?.title || 'Confirm changes'}
           message={pendingConfirmation?.message}
           confirmLabel={pendingConfirmation?.confirmLabel || 'Save'}
+          cancelLabel={pendingConfirmation?.cancelLabel}
           alternateConfirmLabel={pendingConfirmation?.alternateConfirmLabel}
           showCancel={pendingConfirmation?.showCancel}
           highlightDuplicateFields={pendingConfirmation?.highlightDuplicateFields}

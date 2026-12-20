@@ -78,16 +78,114 @@ function readFirstValue(record, fieldNames) {
   return '';
 }
 
+function normalizedDate(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+
+  const isoDate = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoDate) {
+    return `${isoDate[1]}-${isoDate[2].padStart(2, '0')}-${isoDate[3].padStart(2, '0')}`;
+  }
+
+  const usDate = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (usDate) {
+    return `${usDate[3]}-${usDate[1].padStart(2, '0')}-${usDate[2].padStart(2, '0')}`;
+  }
+
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return normalizedText(text).slice(0, 10);
+  return [
+    parsed.getFullYear(),
+    String(parsed.getMonth() + 1).padStart(2, '0'),
+    String(parsed.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
 function identityFor(category, record) {
   const identityFields = IDENTITY_FIELDS_BY_CATEGORY[category];
   if (!identityFields) return null;
   const names = identityFields.names.map((fieldNames) =>
     normalizedText(readFirstValue(record, fieldNames))
   );
-  const date = normalizedText(readFirstValue(record, identityFields.date)).slice(0, 10);
+  const date = normalizedDate(readFirstValue(record, identityFields.date));
   const requiredNames = identityFields.requiredNameIndexes || names.map((_, index) => index);
   if (requiredNames.some((index) => !names[index]) || !date) return null;
   return { names, date };
+}
+
+export function getResidentFormNameParts(record) {
+  const fullName = String(readFirstValue(record, ['household_head', 'head']) ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const nameParts = fullName ? fullName.split(' ') : [];
+  if (nameParts.length) {
+    return {
+      firstName: nameParts[0],
+      middleName: nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '',
+      lastName: nameParts.length > 1 ? nameParts[nameParts.length - 1] : '',
+    };
+  }
+  return {
+    firstName: String(readFirstValue(record, ['first_name', 'firstName']) || '').trim(),
+    middleName: String(record.middle_name ?? record.middleName ?? '').trim(),
+    lastName: String(readFirstValue(record, ['last_name', 'lastName']) || '').trim(),
+  };
+}
+
+function residentFormIdentity(record) {
+  const nameParts = getResidentFormNameParts(record);
+  const names = [
+    normalizedText(nameParts.firstName),
+    normalizedText(nameParts.middleName),
+    normalizedText(nameParts.lastName),
+  ];
+  const date = normalizedDate(readFirstValue(record, ['visit_date', 'lastVisit']));
+  if (!names[0] || !names[2] || !date) return null;
+  return { names, date };
+}
+
+export function findResidentFormDuplicate(candidate, records, { ignoreId } = {}) {
+  const identity = residentFormIdentity(candidate);
+  if (!identity) return null;
+
+  const existingRecords = records.filter((record) =>
+    ignoreId == null || String(record.id) !== String(ignoreId)
+  );
+  const sameNameAndDate = existingRecords.filter((record) => {
+    const existingIdentity = residentFormIdentity(record);
+    return existingIdentity?.date === identity.date &&
+      existingIdentity.names[0] === identity.names[0] &&
+      existingIdentity.names[2] === identity.names[2];
+  });
+
+  const exactDuplicate = sameNameAndDate.find((record) => {
+    const existingIdentity = residentFormIdentity(record);
+    return samePurok(record, candidate) &&
+      existingIdentity.names[1] === identity.names[1];
+  });
+  if (exactDuplicate) return { type: 'same-purok', record: exactDuplicate };
+
+  const differentMiddleName = sameNameAndDate.find((record) =>
+    samePurok(record, candidate) &&
+    residentFormIdentity(record).names[1] !== identity.names[1]
+  );
+  if (differentMiddleName) {
+    return { type: 'different-middle-name', record: differentMiddleName };
+  }
+
+  const differentPurok = sameNameAndDate.find((record) =>
+    !samePurok(record, candidate) &&
+    residentFormIdentity(record).names[1] === identity.names[1]
+  );
+  return differentPurok
+    ? { type: 'different-purok', record: differentPurok }
+    : null;
+}
+
+export function getResidentMiddleNameDuplicateMessage(record) {
+  const { firstName, lastName } = getResidentFormNameParts(record);
+  const visitDate = String(readFirstValue(record, ['visit_date', 'lastVisit']) ?? '').trim();
+  return `A record with the same name (${firstName} ${lastName}), purok, and visit date (${visitDate}) already exists, but with a different middle name. This is a rare case—are you sure you want to save this as a separate household?`;
 }
 
 function normalizedPurok(value) {

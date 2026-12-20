@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findRecordDuplicate, updateDuplicateRecord } from './recordDuplicates.js';
+import {
+  findRecordDuplicate,
+  findResidentFormDuplicate,
+  getResidentMiddleNameDuplicateMessage,
+  updateDuplicateRecord,
+} from './recordDuplicates.js';
 
 test('matches resident name and visit date in the same Purok', () => {
   const existing = {
@@ -16,6 +21,130 @@ test('matches resident name and visit date in the same Purok', () => {
     findRecordDuplicate('residents', candidate, [existing]),
     { type: 'same-purok', record: existing }
   );
+});
+
+test('resident form blocks an exact name, middle name, Purok, and date match regardless of member count', () => {
+  const existing = {
+    id: 'existing',
+    household_head: 'Maria E. Santos',
+    visit_date: '2026-11-20',
+    purok: 'Purok 2',
+    total_members: 4,
+  };
+
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    household_head: '  MARIA   e. SANTOS ',
+    total_members: 9,
+  }, [existing]), { type: 'same-purok', record: existing });
+});
+
+test('resident form treats null, undefined, and blank middle names as the same', () => {
+  const existing = {
+    id: 'existing',
+    first_name: 'Maria',
+    middle_name: null,
+    last_name: 'Santos',
+    visit_date: '2026-11-20',
+    purok: 'Purok 2',
+  };
+
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    middle_name: undefined,
+  }, [existing]), { type: 'same-purok', record: existing });
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    middle_name: '',
+  }, [existing]), { type: 'same-purok', record: existing });
+});
+
+test('resident form derives name parts from the household-head field when present', () => {
+  const existing = {
+    id: 'existing',
+    household_head: 'Maria E. Santos',
+    middle_name: '',
+    visit_date: '2026-11-20',
+    purok: 'Purok 2',
+  };
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    middle_name: 'Different hidden value',
+  }, [existing]), { type: 'same-purok', record: existing });
+});
+
+test('resident form identifies a same-date household with a different middle name for confirmation', () => {
+  const existing = {
+    id: 'existing',
+    household_head: 'Maria E. Santos',
+    visit_date: '2026-11-20',
+    purok: 'Purok 2',
+    total_members: 4,
+  };
+
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    household_head: 'Maria S. Santos',
+    total_members: 8,
+  }, [existing]), { type: 'different-middle-name', record: existing });
+
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    household_head: 'Maria Santos',
+  }, [{
+    ...existing,
+    household_head: 'Maria E. Santos',
+  }]), { type: 'different-middle-name', record: existing });
+});
+
+test('resident form includes Purok and visit date in duplicate matching', () => {
+  const existing = {
+    id: 'existing',
+    household_head: 'Maria E. Santos',
+    visit_date: '2026-11-20',
+    purok: 'Purok 2',
+  };
+
+  assert.equal(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    visit_date: '2026-11-21',
+  }, [existing]), null);
+  assert.deepEqual(findResidentFormDuplicate({
+    ...existing,
+    id: 'new',
+    purok: 'Purok 3',
+  }, [existing]), { type: 'different-purok', record: existing });
+});
+
+test('resident form warning uses the specified name and visit date', () => {
+  assert.equal(
+    getResidentMiddleNameDuplicateMessage({
+      household_head: 'Maria E. Santos',
+      visit_date: '2026-11-20',
+    }),
+    'A record with the same name (Maria Santos), purok, and visit date (2026-11-20) already exists, but with a different middle name. This is a rare case—are you sure you want to save this as a separate household?'
+  );
+});
+
+test('matches resident import dates formatted differently by Excel', () => {
+  const existing = {
+    id: 'existing',
+    household_head: 'Maria Santos',
+    visit_date: '2026-12-11',
+    purok: 'Purok 5',
+  };
+  assert.deepEqual(findRecordDuplicate('residents', {
+    household_head: 'Maria Santos',
+    visit_date: '12/11/2026',
+    purok: '5',
+  }, [existing]), { type: 'same-purok', record: existing });
 });
 
 test('does not match resident visits on different dates or Puroks', () => {
@@ -140,7 +269,7 @@ test('environmental duplicates require exact submitted fields and explicit PWA o
   }, [existing], { includeEnvironmental: true }), null);
 });
 
-test('Infant Feeding identity includes visit date', () => {
+test('Infant Feeding imports match the same child, mother, and visit date', () => {
   const existing = {
     id: 'existing',
     mother_name: 'Maria Santos',
@@ -148,6 +277,11 @@ test('Infant Feeding identity includes visit date', () => {
     visit_date: '2026-11-20',
     purok: 'Purok 2',
   };
+
+  assert.deepEqual(findRecordDuplicate('infantfeeding', {
+    ...existing,
+    id: 'imported',
+  }, [existing]), { type: 'same-purok', record: existing });
 
   assert.equal(findRecordDuplicate('infantfeeding', {
     ...existing,

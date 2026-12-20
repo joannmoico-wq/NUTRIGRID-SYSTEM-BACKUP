@@ -51,6 +51,8 @@ create index if not exists monthly_report_created_by_user_id_idx
   on public.monthly_report (created_by_user_id);
 
 -- Preserve ownership history while allowing Auth users to be removed.
+-- Clear only orphaned owner IDs left by accounts deleted before the
+-- ON DELETE SET NULL constraints were installed; the health records remain.
 do $$
 declare
   table_name text;
@@ -86,6 +88,16 @@ begin
     end loop;
 
     execute format(
+      'update public.%I as records
+       set created_by_user_id = null
+       where records.created_by_user_id is not null
+         and not exists (
+           select 1 from auth.users u where u.id = records.created_by_user_id
+         )',
+      table_name
+    );
+
+    execute format(
       'alter table public.%I add constraint %I foreign key (created_by_user_id) references auth.users(id) on delete set null',
       table_name,
       table_name || '_created_by_user_id_fkey'
@@ -98,6 +110,7 @@ $$;
 do $$
 declare
   constraint_record record;
+  task_update_trigger_mode text;
 begin
   if to_regclass('public.tasks') is not null then
     alter table public.tasks alter column assigned_to_user_id drop not null;
@@ -115,6 +128,27 @@ begin
     loop
       execute format('alter table public.tasks drop constraint %I', constraint_record.conname);
     end loop;
+
+    -- This guard requires an authenticated admin; bypass it only for owner-run orphan cleanup.
+    select tgenabled::text
+    into task_update_trigger_mode
+    from pg_trigger
+    where tgrelid = 'public.tasks'::regclass
+      and tgname = 'nutrigrid_restrict_task_updates'
+      and not tgisinternal;
+
+    if task_update_trigger_mode in ('O', 'A') then
+      execute 'alter table public.tasks disable trigger nutrigrid_restrict_task_updates';
+    end if;
+    update public.tasks t
+    set assigned_to_user_id = null
+    where t.assigned_to_user_id is not null
+      and not exists (select 1 from auth.users u where u.id = t.assigned_to_user_id);
+    if task_update_trigger_mode = 'O' then
+      execute 'alter table public.tasks enable trigger nutrigrid_restrict_task_updates';
+    elsif task_update_trigger_mode = 'A' then
+      execute 'alter table public.tasks enable always trigger nutrigrid_restrict_task_updates';
+    end if;
     alter table public.tasks
       add constraint tasks_assigned_to_user_id_fkey
       foreign key (assigned_to_user_id) references auth.users(id) on delete set null;
@@ -136,6 +170,10 @@ begin
     loop
       execute format('alter table public.sync_log drop constraint %I', constraint_record.conname);
     end loop;
+    update public.sync_log s
+    set user_id = null
+    where s.user_id is not null
+      and not exists (select 1 from auth.users u where u.id = s.user_id);
     alter table public.sync_log
       add constraint sync_log_user_id_fkey
       foreign key (user_id) references auth.users(id) on delete set null;
@@ -157,6 +195,10 @@ begin
     loop
       execute format('alter table public.record_activity_logs drop constraint %I', constraint_record.conname);
     end loop;
+    update public.record_activity_logs l
+    set actor_user_id = null
+    where l.actor_user_id is not null
+      and not exists (select 1 from auth.users u where u.id = l.actor_user_id);
     alter table public.record_activity_logs
       add constraint record_activity_logs_actor_user_id_fkey
       foreign key (actor_user_id) references auth.users(id) on delete set null;
@@ -237,6 +279,32 @@ $$;
 
 revoke all on function public.get_pending_bhw_account_deletion_requests() from public;
 grant execute on function public.get_pending_bhw_account_deletion_requests() to authenticated;
+
+create or replace function public.get_deleted_bhw_accounts()
+returns table (
+  id uuid,
+  full_name text,
+  email text,
+  deleted_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select distinct on (r.user_id)
+    r.user_id,
+    r.full_name,
+    r.email,
+    coalesce(r.reviewed_at, r.requested_at)
+  from public.bhw_account_deletion_requests r
+  where r.status = 'deleted'
+    and public.nutrigrid_is_admin()
+  order by r.user_id, r.reviewed_at desc nulls last, r.requested_at desc;
+$$;
+
+revoke all on function public.get_deleted_bhw_accounts() from public;
+grant execute on function public.get_deleted_bhw_accounts() to authenticated;
 
 drop function if exists public.get_approved_bhws();
 create function public.get_approved_bhws()

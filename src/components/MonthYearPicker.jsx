@@ -16,6 +16,7 @@ export default function MonthYearPicker({
   onChange,
   label,
   emptyLabel = 'All months',
+  includeAllMonths = true,
   darkMode = false,
   minYear = 2000,
   maxYear,
@@ -155,23 +156,25 @@ export default function MonthYearPicker({
               aria-hidden="true"
             />
           </label>
-          <button
-            type="button"
-            onClick={() => {
-              onChange('');
-              setOpen(false);
-            }}
-            className={`mb-2 w-full rounded-lg py-2 text-xs font-semibold ${
-              value
-                ? darkMode
-                  ? 'text-slate-300 hover:bg-white/10'
-                  : 'text-gray-600 hover:bg-gray-100'
-                : 'bg-[#8F65FF] text-white'
-            }`}
-            aria-pressed={!value}
-          >
-            All months
-          </button>
+          {includeAllMonths && (
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                setOpen(false);
+              }}
+              className={`mb-2 w-full rounded-lg py-2 text-xs font-semibold ${
+                value
+                  ? darkMode
+                    ? 'text-slate-300 hover:bg-white/10'
+                    : 'text-gray-600 hover:bg-gray-100'
+                  : 'bg-[#8F65FF] text-white'
+              }`}
+              aria-pressed={!value}
+            >
+              All months
+            </button>
+          )}
           <div className="grid grid-cols-3 gap-1.5">
             {MONTH_NAMES.map((name, index) => {
               const nextValue = monthValue(selectedYear, index + 1);

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MapContainer, TileLayer, Marker, Polygon, Popup, Tooltip, ZoomControl, useMapEvents } from 'react-leaflet';
 import { divIcon } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -7,11 +8,14 @@ import {
   Baby,
   CheckCircle2,
   Droplets,
+  FileDown,
   Heart,
   HeartPulse,
   Home,
   Info,
   MapPin,
+  Minus,
+  Plus,
   ShieldAlert,
   ShieldCheck,
   Utensils,
@@ -21,6 +25,17 @@ import {
 import { calculateWhoGrowthStatuses } from '../utils/childGrowth';
 import { normalizeEnvironmentalPurokName, normalizePurokName, PUROK_OPTIONS } from '../utils/purok';
 import { ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
+import { getDominantNutritionIntervention } from '../utils/nutritionIntervention';
+import { filterRecordsByMonth } from '../utils/monthFilter';
+import {
+  buildNutritionComparisonSummary,
+  buildWashComparisonSummary,
+  formatMonthComparisonLabel,
+  getSummaryPdfPageBreaks,
+  getPreviousMonthKey,
+  rankMapSummary,
+} from '../utils/mapSummary';
+import MonthYearPicker from './MonthYearPicker';
 
 const COLORS = {
   green: '#22c55e',
@@ -153,6 +168,61 @@ const COLOR_CATEGORIES = [
 ];
 
 const unwrap = (record) => record?._raw || record || {};
+
+function getRecordMonthDate(record, fields) {
+  const raw = unwrap(record);
+  return fields
+    .map((field) => raw[field] ?? record?.[field])
+    .find((value) => value && !['—', '-'].includes(String(value).trim()));
+}
+
+function currentMonthKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function filterMapDatasetsByMonth(datasets, month) {
+  return {
+    households: filterRecordsByMonth(
+      datasets.households,
+      month,
+      (record) => getRecordMonthDate(record, ['visit_date', 'last_visit', 'lastVisit', 'created_at'])
+    ),
+    pregnant: filterRecordsByMonth(
+      datasets.pregnant,
+      month,
+      (record) => getRecordMonthDate(record, ['date_of_registration', 'dateRegistration', 'created_at'])
+    ),
+    lactating: filterRecordsByMonth(
+      datasets.lactating,
+      month,
+      (record) => getRecordMonthDate(record, ['date_of_registration', 'dateRegistration', 'created_at'])
+    ),
+    feeding: filterRecordsByMonth(
+      datasets.feeding,
+      month,
+      (record) => getRecordMonthDate(record, ['visit_date', 'date_of_visit', 'visitDate', 'created_at'])
+    ),
+    environmental: filterRecordsByMonth(
+      datasets.environmental,
+      month,
+      (record) => getRecordMonthDate(record, ['visit_date', 'date_of_visit', 'created_at'])
+    ),
+    natality: filterRecordsByMonth(
+      datasets.natality,
+      month,
+      (record) => getRecordMonthDate(record, ['dow', 'month', 'created_at'])
+    ),
+  };
+}
 
 function toBoolean(value) {
   if (value === true || value === 1 || value === '1') return true;
@@ -297,6 +367,8 @@ function makePurokStats(name, datasets) {
     normalRate: null,
     atRisk: 0,
     criticallyMalnourished: 0,
+    underweightStuntedWasted: 0,
+    overweightObese: 0,
     underweight: 0,
     severelyUnderweight: 0,
     stunted: 0,
@@ -346,6 +418,11 @@ function makePurokStats(name, datasets) {
     if (classification.normal) stats.normal += 1;
     if (classification.critical) stats.criticallyMalnourished += 1;
     else if (classification.atRisk) stats.atRisk += 1;
+    if (
+      !classification.critical &&
+      (classification.underweight || classification.stunted || classification.wasted)
+    ) stats.underweightStuntedWasted += 1;
+    if (classification.overweight || classification.obese) stats.overweightObese += 1;
     if (classification.underweight) stats.underweight += 1;
     if (classification.severelyUnderweight) stats.severelyUnderweight += 1;
     if (classification.stunted) stats.stunted += 1;
@@ -532,6 +609,23 @@ const InteractiveMapComponent = ({
   const [mapZoom, setMapZoom] = useState(17);
   const [showMapColorKey, setShowMapColorKey] = useState(true);
   const [selectedPurokId, setSelectedPurokId] = useState(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [mapMonth, setMapMonth] = useState(currentMonthKey);
+  const [summaryZoom, setSummaryZoom] = useState(60);
+  const [summaryExporting, setSummaryExporting] = useState(false);
+  const [summaryExportError, setSummaryExportError] = useState('');
+  const summaryContentRef = useRef(null);
+  const summaryScrollRef = useRef(null);
+  const summaryTableContainerRef = useRef(null);
+  useEffect(() => {
+    if (!summaryOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [summaryOpen]);
+
   const highlightedPurokNames = useMemo(
     () => new Set(highlightedPuroks.map(normalizeMapPurokName).filter(Boolean)),
     [highlightedPuroks]
@@ -548,7 +642,7 @@ const InteractiveMapComponent = ({
   const mapCardTextClass = darkMode ? 'text-[#FCE7F3]' : 'text-gray-900';
   const mapCardMutedTextClass = darkMode ? 'text-pink-200' : 'text-gray-600';
 
-  const datasets = useMemo(() => ({
+  const allDatasets = useMemo(() => ({
     households,
     pregnant: pregnantWomenData,
     lactating: lactatingWomenData,
@@ -563,6 +657,10 @@ const InteractiveMapComponent = ({
     environmentalSanitationData,
     natalityData,
   ]);
+  const datasets = useMemo(
+    () => filterMapDatasetsByMonth(allDatasets, mapMonth),
+    [allDatasets, mapMonth]
+  );
 
   const puroks = useMemo(
     () =>
@@ -600,6 +698,44 @@ const InteractiveMapComponent = ({
     }),
     { records: 0, households: 0, noPotableWater: 0, noSanitaryToilets: 0 }
   );
+  const previousMonth = getPreviousMonthKey(mapMonth);
+  const previousMonthDatasets = useMemo(
+    () => filterMapDatasetsByMonth(allDatasets, previousMonth),
+    [allDatasets, previousMonth]
+  );
+  const selectedMonthDatasets = useMemo(
+    () => filterMapDatasetsByMonth(allDatasets, mapMonth),
+    [allDatasets, mapMonth]
+  );
+  const summaryView = mapMode === 'wash' ? 'wash' : 'nutrition';
+  const rankedPreviousRows = useMemo(() => rankMapSummary(
+    PUROK_OPTIONS.map((name) => ({
+      name,
+      stats: makePurokStats(name, previousMonthDatasets),
+    })),
+    summaryView
+  ), [previousMonthDatasets, summaryView]);
+  const rankedSelectedRows = useMemo(() => rankMapSummary(
+    PUROK_OPTIONS.map((name) => ({
+      name,
+      stats: makePurokStats(name, selectedMonthDatasets),
+    })),
+    summaryView
+  ), [selectedMonthDatasets, summaryView]);
+  const comparisonLabel = formatMonthComparisonLabel(previousMonth, mapMonth);
+  const previousMonthLabel = formatMonthLabel(previousMonth);
+  const selectedMonthLabel = formatMonthLabel(mapMonth);
+  const comparisonPeriod = previousMonth.slice(0, 4) === mapMonth.slice(0, 4)
+    ? `${previousMonthLabel.replace(/ \d{4}$/, '')} to ${selectedMonthLabel}`
+    : `${previousMonthLabel} to ${selectedMonthLabel}`;
+  const monthTables = [
+    { key: 'previous', label: previousMonthLabel.toUpperCase(), rows: rankedPreviousRows },
+    { key: 'selected', label: selectedMonthLabel.toUpperCase(), rows: rankedSelectedRows },
+  ];
+  const summaryTitle = `${mapMode === 'wash' ? 'WASH' : 'Nutrition'} Summary · ${comparisonLabel}`;
+  const comparisonSummaryParagraphs = summaryView === 'wash'
+    ? buildWashComparisonSummary(comparisonPeriod, rankedSelectedRows)
+    : buildNutritionComparisonSummary(comparisonPeriod, rankedSelectedRows);
   const markerSize = Math.min(46, Math.max(34, 34 + (mapZoom - 15) * 3));
   const selectedPurok = puroks.find(({ id }) => id === selectedPurokId);
   const selectedPurokBoundary = selectedPurok
@@ -609,9 +745,9 @@ const InteractiveMapComponent = ({
   useEffect(() => {
     if (!highlightedPurokNames.size) return;
     setMapMode('nutritional');
-    const [highlightedPurok] = puroks.filter(({ name }) => highlightedPurokNames.has(name));
-    setSelectedPurokId(highlightedPurok?.id ?? null);
-  }, [highlightedPurokNames, puroks]);
+    const highlightedName = PUROK_OPTIONS.find((name) => highlightedPurokNames.has(name));
+    setSelectedPurokId(highlightedName ? PUROK_OPTIONS.indexOf(highlightedName) + 1 : null);
+  }, [highlightedPurokNames]);
   const selectedWashMarkers = selectedPurok
     ? [
         { key: 'black', label: 'Without potable water source', color: COLORS.black, count: selectedPurok.stats.noPotableWater },
@@ -621,6 +757,147 @@ const InteractiveMapComponent = ({
   const selectedVisibleMarkers = selectedPurok
     ? mapMode === 'nutritional' ? selectedPurok.stats.categoryMarkers : selectedWashMarkers
     : [];
+  const dominantNutritionIntervention = selectedPurok
+    ? getDominantNutritionIntervention(selectedPurok.stats)
+    : null;
+
+  const exportSummaryPdf = async () => {
+    const content = summaryContentRef.current;
+    if (!content) throw new Error('The summary is not ready to export.');
+
+    const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+      import('html2canvas'),
+      import('jspdf'),
+    ]);
+    const exportClone = content.cloneNode(true);
+    exportClone.querySelectorAll('[data-summary-zoom]').forEach((table) => {
+      table.style.zoom = '1';
+    });
+    exportClone.style.position = 'fixed';
+    exportClone.style.left = '0';
+    exportClone.style.top = '0';
+    exportClone.style.zIndex = '-1';
+    exportClone.style.width = 'max-content';
+    exportClone.style.minWidth = '0';
+    exportClone.querySelectorAll('.overflow-x-auto').forEach((container) => {
+      container.style.width = 'max-content';
+      container.style.maxWidth = 'none';
+      container.style.overflow = 'visible';
+    });
+    document.body.appendChild(exportClone);
+
+    try {
+      const canvas = await html2canvas(exportClone, {
+        backgroundColor: '#ffffff',
+        scale: 2,
+        width: exportClone.scrollWidth,
+        height: exportClone.scrollHeight,
+        windowWidth: Math.max(window.innerWidth, exportClone.scrollWidth),
+        windowHeight: Math.max(window.innerHeight, exportClone.scrollHeight),
+      });
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a3' });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const canvasScale = canvas.width / exportClone.scrollWidth;
+      const preferredBreaks = Array.from(
+        exportClone.querySelectorAll('[data-summary-pdf-section]')
+      ).flatMap((section, index, sections) => {
+        const bounds = section.getBoundingClientRect();
+        const rootTop = exportClone.getBoundingClientRect().top;
+        const top = Math.round((bounds.top - rootTop) * canvasScale);
+        const bottom = Math.round((bounds.bottom - rootTop) * canvasScale);
+        return [...(index > 0 ? [top] : []), bottom];
+      });
+      const rowBreaks = Array.from(exportClone.querySelectorAll('tr')).map((row) => {
+        const bounds = row.getBoundingClientRect();
+        return Math.round((bounds.bottom - exportClone.getBoundingClientRect().top) * canvasScale);
+      });
+      const pageBreaks = getSummaryPdfPageBreaks(
+        canvas.height,
+        pageHeight * canvas.width / pageWidth,
+        preferredBreaks,
+        rowBreaks
+      );
+      const pageCanvas = document.createElement('canvas');
+      pageCanvas.width = canvas.width;
+      const pageCanvasContext = pageCanvas.getContext('2d');
+      if (!pageCanvasContext) throw new Error('Could not prepare PDF page images.');
+      let pageStart = 0;
+
+      pageBreaks.forEach((pageEnd, index) => {
+        const sliceHeight = Math.min(canvas.height - pageStart, pageEnd - pageStart);
+        if (sliceHeight <= 0) return;
+        pageCanvas.height = sliceHeight;
+        pageCanvasContext.drawImage(
+          canvas,
+          0,
+          pageStart,
+          canvas.width,
+          sliceHeight,
+          0,
+          0,
+          canvas.width,
+          sliceHeight
+        );
+        if (index > 0) pdf.addPage();
+        const sliceImage = pageCanvas.toDataURL('image/png');
+        const slicePdfHeight = (sliceHeight * pageWidth) / canvas.width;
+        pdf.addImage(sliceImage, 'PNG', 0, 0, pageWidth, slicePdfHeight);
+        pageStart += sliceHeight;
+      });
+
+      pdf.save(`alawihao-${mapMode}-summary-${previousMonth}-vs-${mapMonth}.pdf`);
+    } finally {
+      exportClone.remove();
+    }
+  };
+
+  const confirmSummaryExport = async () => {
+    setSummaryExporting(true);
+    setSummaryExportError('');
+    try {
+      await exportSummaryPdf();
+      setSummaryOpen(false);
+    } catch (error) {
+      console.error('Could not export the map summary:', error);
+      setSummaryExportError(`Could not export PDF: ${error.message}`);
+    } finally {
+      setSummaryExporting(false);
+    }
+  };
+
+  const nutritionSummary = mapMode === 'nutritional';
+  const summaryColumns = nutritionSummary
+    ? [
+        ['rank', 'Rank'],
+        ['purok', 'Purok'],
+        ['severe', 'Severely Underweight/Stunted/Wasted'],
+        ['underweight', 'Underweight/Stunted/Wasted'],
+        ['overweight', 'Overweight/Obese'],
+        ['pregnant', 'Pregnant'],
+        ['lactating', 'Lactating'],
+        ['exclusiveBreastfeeding', 'Exclusive Breastfeeding'],
+        ['complementaryFeeding', 'Complementary Feeding'],
+        ['infants', 'Infants 0-11 Months'],
+        ['largeFamilies', 'Households >5 Members'],
+        ['priorityScore', 'Priority Score'],
+        ['status', 'Status'],
+      ]
+    : [
+        ['rank', 'Rank'],
+        ['purok', 'Purok'],
+        ['noPotableWater', 'No Potable Water Source'],
+        ['noSanitaryToilets', 'No Sanitary Toilet'],
+        ['largeFamilies', 'Households >5 Members'],
+        ['priorityScore', 'Priority Score'],
+        ['status', 'Status'],
+      ];
+  const fitSummaryTable = () => {
+    const availableWidth = summaryTableContainerRef.current?.clientWidth;
+    if (!availableWidth) return;
+    const tableWidth = nutritionSummary ? 1900 : 1050;
+    setSummaryZoom(Math.max(40, Math.min(120, Math.floor((availableWidth / tableWidth) * 100))));
+  };
 
   return (
     <div className={`space-y-6 rounded-3xl border p-3 backdrop-blur-sm sm:p-5 ${
@@ -645,37 +922,65 @@ const InteractiveMapComponent = ({
           <div className="min-w-0">
             <h2 className={`text-2xl font-bold ${mapCardTextClass}`}>Barangay Alawihao, Daet, Camarines Norte</h2>
           </div>
-          <div className="flex shrink-0 gap-2" role="group" aria-label="Map view">
-            {[
-              ['nutritional', 'Nutrition'],
-              ['wash', 'WASH'],
-            ].map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={mapMode === mode}
-                onClick={() => {
-                  setMapMode(mode);
-                  setSelectedPurokId(null);
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex gap-2" role="group" aria-label="Map view">
+              {[
+                ['nutritional', 'Nutrition'],
+                ['wash', 'WASH'],
+              ].map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={mapMode === mode}
+                  onClick={() => {
+                    setMapMode(mode);
+                    setSelectedPurokId(null);
+                  }}
+                  className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-semibold transition ${
+                    mapMode === mode
+                      ? 'border-[#D94E9F] bg-gradient-to-r from-[#F0A0D4] to-[#D94E9F] text-white shadow-md'
+                      : darkMode
+                        ? 'border-[#E9C9E1] bg-gradient-to-r from-[#F5DDF2] to-[#F3D5E9] text-[#713D65] hover:from-[#F1D2EA] hover:to-[#EFCBE0]'
+                        : 'border-[#E8C4F0] bg-white text-gray-700 hover:bg-[#FFF5FB]'
+                  }`}
+                  aria-current={mapMode === mode ? 'true' : undefined}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center">
+              <MonthYearPicker
+                value={mapMonth}
+                onChange={(month) => {
+                  if (!month) return;
+                  setMapMonth(month);
+                  setSummaryExportError('');
                 }}
-                className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${
-                  mapMode === mode
-                    ? 'border-[#D94E9F] bg-gradient-to-r from-[#F0A0D4] to-[#D94E9F] text-white shadow-md'
-                    : darkMode
-                      ? 'border-[#E9C9E1] bg-gradient-to-r from-[#F5DDF2] to-[#F3D5E9] text-[#713D65] hover:from-[#F1D2EA] hover:to-[#EFCBE0]'
-                      : 'border-[#E8C4F0] bg-white text-gray-700 hover:bg-[#FFF5FB]'
-                }`}
-                aria-current={mapMode === mode ? 'true' : undefined}
-              >
-                {label}
-              </button>
-            ))}
+                label="Filter map by month and year"
+                includeAllMonths={false}
+                compact
+                buttonClassName="border-violet-300 text-slate-800"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSummaryZoom(mapMode === 'nutritional' ? 60 : 100);
+                setSummaryExportError('');
+                setSummaryOpen(true);
+              }}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#D94E9F] bg-[#D94E9F] px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#C63E8E]"
+            >
+              <FileDown size={16} />
+              Generate Summary
+            </button>
           </div>
         </div>
         <dl className={`grid grid-cols-3 gap-3 border-t pt-4 text-center ${darkMode ? 'border-[#67445F]' : 'border-gray-200'}`}>
-          <div><dd className={`text-xl font-bold ${mapCardTextClass}`}>13,302</dd><dt className={`text-xs ${mapCardMutedTextClass}`}>Population</dt></div>
-          <div><dd className={`text-xl font-bold ${mapCardTextClass}`}>3,099</dd><dt className={`text-xs ${mapCardMutedTextClass}`}>Households</dt></div>
-          <div><dd className={`text-xl font-bold ${mapCardTextClass}`}>3,639</dd><dt className={`text-xs ${mapCardMutedTextClass}`}>Families</dt></div>
+          <div><dd className={`text-xl font-bold ${mapCardTextClass}`}>{totals.population.toLocaleString()}</dd><dt className={`text-xs ${mapCardMutedTextClass}`}>Population</dt></div>
+          <div><dd className={`text-xl font-bold ${mapCardTextClass}`}>{totals.households.toLocaleString()}</dd><dt className={`text-xs ${mapCardMutedTextClass}`}>Households</dt></div>
+          <div><dd className={`text-xl font-bold ${mapCardTextClass}`}>{totals.families.toLocaleString()}</dd><dt className={`text-xs ${mapCardMutedTextClass}`}>Families</dt></div>
         </dl>
       </div>
 
@@ -836,40 +1141,32 @@ const InteractiveMapComponent = ({
                     </div>
                   ))}
                 </div>
-                {mapMode === 'nutritional' && selectedVisibleMarkers.some((marker) => marker.key === 'orange' || marker.key === 'yellow') && (
+                {mapMode === 'nutritional' && dominantNutritionIntervention && (
                   <div
-                    role="alert"
+                    role={dominantNutritionIntervention.key === 'green' ? 'status' : 'alert'}
                     className={`mx-3 mb-3 flex items-center gap-2 rounded-xl border p-2.5 text-[12px] font-extrabold ${
-                      selectedVisibleMarkers.some((marker) => marker.key === 'orange')
-                        ? 'border-red-200 bg-red-50 text-red-800'
-                        : 'border-amber-200 bg-amber-50 text-amber-900'
+                      dominantNutritionIntervention.key === 'green'
+                        ? 'border-emerald-200 bg-[#e6f4ea] text-[#137333]'
+                        : dominantNutritionIntervention.key === 'yellow'
+                          ? 'border-amber-200 bg-amber-50 text-amber-900'
+                          : 'border-red-200 bg-red-50 text-red-800'
                     }`}
                   >
-                    {selectedVisibleMarkers.some((marker) => marker.key === 'orange')
-                      ? <Utensils size={19} className="shrink-0" aria-hidden="true" />
-                      : <Users size={19} className="shrink-0" aria-hidden="true" />}
+                    {dominantNutritionIntervention.key === 'green'
+                      ? <ShieldCheck size={19} className="shrink-0" aria-hidden="true" />
+                      : dominantNutritionIntervention.key === 'yellow'
+                        ? <Users size={19} className="shrink-0" aria-hidden="true" />
+                        : <Utensils size={19} className="shrink-0" aria-hidden="true" />}
                     <span className="flex-1">
-                      {selectedVisibleMarkers.some((marker) => marker.key === 'orange')
-                        ? 'TARGETED FEEDING INTERVENTION REQUIRED'
-                        : 'PARENTING GUIDANCE REQUIRED'}
+                      {dominantNutritionIntervention.key === 'green' ? '✓ ' : ''}
+                      {dominantNutritionIntervention.message}
                     </span>
-                  </div>
-                )}
-                {mapMode === 'nutritional' &&
-                  selectedPurok.stats.normal >
-                    selectedPurok.stats.categoryCounts.yellow +
-                    selectedPurok.stats.categoryCounts.red +
-                    selectedPurok.stats.categoryCounts.orange && (
-                  <div
-                    role="status"
-                    className="mx-3 mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-[#e6f4ea] p-2.5 text-[12px] font-extrabold text-[#137333]"
-                  >
-                    <ShieldCheck size={19} className="shrink-0" aria-hidden="true" />
-                    <span className="flex-1">✓ NORMAL GROWTH — MAINTAIN CARE</span>
-                    <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
-                      <CheckCircle2 size={16} />
-                      <HeartPulse size={16} />
-                    </span>
+                    {dominantNutritionIntervention.key === 'green' && (
+                      <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+                        <CheckCircle2 size={16} />
+                        <HeartPulse size={16} />
+                      </span>
+                    )}
                   </div>
                 )}
                 {mapMode === 'wash' && selectedPurok.stats.noSanitaryToilets > 0 && (
@@ -930,7 +1227,7 @@ const InteractiveMapComponent = ({
 
       <section className={`rounded-lg border p-5 sm:p-6 ${mapCardClass}`}>
         <h3 className={`mb-4 text-center font-bold ${mapCardTextClass}`}>
-          Barangay Summary (2026) · {mapMode === 'nutritional' ? 'Nutrition' : 'Environmental'}
+          Barangay Summary ({mapMonth.slice(0, 4)}) · {mapMode === 'nutritional' ? 'Nutrition' : 'Environmental'}
         </h3>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {(mapMode === 'nutritional' ? [
@@ -964,6 +1261,247 @@ const InteractiveMapComponent = ({
           ))}
         </div>
       </section>
+
+      {summaryOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[3000] flex items-center justify-center bg-slate-950/55 p-2 sm:p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !summaryExporting) setSummaryOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="map-summary-title"
+            className="flex max-h-[96vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-pink-200 bg-white text-slate-900 shadow-2xl sm:max-w-7xl"
+          >
+            <header className="flex items-center justify-between gap-4 border-b border-pink-100 bg-gradient-to-r from-pink-50 to-white px-5 py-4 sm:px-7">
+              <h2 id="map-summary-title" className="text-xl font-extrabold text-pink-800 sm:text-2xl">
+                Generate Summary
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSummaryOpen(false)}
+                disabled={summaryExporting}
+                aria-label="Close summary"
+                className="rounded-full p-2 text-slate-500 transition hover:bg-pink-100 hover:text-pink-800 disabled:opacity-50"
+              >
+                <X size={21} />
+              </button>
+            </header>
+
+            <div
+              ref={summaryScrollRef}
+              onWheel={(event) => {
+                if (!event.deltaY || event.ctrlKey) return;
+                event.preventDefault();
+                event.currentTarget.scrollTop += event.deltaY;
+              }}
+              className="space-y-4 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:px-7 sm:py-6"
+            >
+              <div
+                className="space-y-3 rounded-xl border border-pink-100 bg-pink-50 p-3 shadow-sm sm:p-4"
+              >
+                <div className="flex flex-wrap items-end justify-center gap-3">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-center text-xs font-bold uppercase tracking-wide text-pink-900">Month / Year</span>
+                    <MonthYearPicker
+                      value={mapMonth}
+                      onChange={(month) => {
+                        if (!month) return;
+                        setMapMonth(month);
+                        setSummaryExportError('');
+                      }}
+                      label="Summary month and year"
+                      includeAllMonths={false}
+                      compact
+                      buttonClassName="border-violet-300 text-slate-800"
+                    />
+                  </div>
+
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="text-xs font-bold uppercase tracking-wide text-pink-900">View</span>
+                    <div className="flex rounded-lg border border-pink-200 bg-white p-1" role="group" aria-label="Summary view">
+                      {[
+                        ['nutritional', 'Nutrition'],
+                        ['wash', 'WASH'],
+                      ].map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          aria-pressed={mapMode === mode}
+                          onClick={() => {
+                            setMapMode(mode);
+                            setSummaryZoom(mode === 'nutritional' ? 60 : 100);
+                            setSummaryExportError('');
+                          }}
+                          className={`rounded-md px-4 py-2 text-sm font-bold transition ${
+                            mapMode === mode ? 'bg-pink-600 text-white shadow-sm' : 'text-pink-800 hover:bg-pink-50'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="text-xs font-bold uppercase tracking-wide text-pink-900">Comparison</span>
+                    <span className="rounded-lg border border-pink-200 bg-white px-3 py-2 text-sm font-extrabold text-pink-800">
+                      {comparisonLabel}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-pink-200 pt-3">
+                  <span className="text-xs font-bold text-pink-900" aria-live="polite">
+                    Table zoom: {summaryZoom}%
+                  </span>
+                  <div className="flex items-center gap-1" role="group" aria-label="Summary table zoom controls">
+                    <button
+                      type="button"
+                      onClick={() => setSummaryZoom((current) => Math.max(40, current - 10))}
+                      disabled={summaryZoom <= 40}
+                      aria-label="Zoom out table"
+                      className="rounded-md border border-pink-200 bg-white p-2 text-pink-800 hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Minus size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={fitSummaryTable}
+                      className="rounded-md border border-pink-200 bg-white px-3 py-2 text-xs font-bold text-pink-800 hover:bg-pink-100"
+                    >
+                      Fit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSummaryZoom((current) => Math.min(140, current + 10))}
+                      disabled={summaryZoom >= 140}
+                      aria-label="Zoom in table"
+                      className="rounded-md border border-pink-200 bg-white p-2 text-pink-800 hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Plus size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                ref={summaryContentRef}
+                className="w-full min-w-0 space-y-6 bg-white px-1 py-2 sm:px-3"
+              >
+                <h3 className="text-center text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                  {summaryTitle}
+                </h3>
+                <div className="space-y-5">
+                  {monthTables.map(({ key, label, rows }) => (
+                    <section key={key} data-summary-pdf-section className="space-y-2">
+                      <h4 className="text-center text-lg font-extrabold text-pink-900">{label}</h4>
+                      <div
+                        ref={key === 'previous' ? summaryTableContainerRef : undefined}
+                        className="scroll-mt-40 max-w-full overflow-x-auto"
+                      >
+                        <div
+                          data-summary-zoom
+                          style={{ zoom: summaryZoom / 100 }}
+                          className="w-max overflow-hidden rounded-xl border border-pink-200"
+                        >
+                          <table className={`border-collapse text-center text-sm text-slate-800 ${nutritionSummary ? 'min-w-[1900px]' : 'min-w-[1050px]'}`}>
+                            <thead>
+                              <tr className="bg-pink-100">
+                                {summaryColumns.map(([columnKey, columnLabel]) => (
+                                  <th
+                                    key={columnKey}
+                                    scope="col"
+                                    className="whitespace-nowrap border-b border-r border-pink-200 px-4 py-3 text-center text-sm font-extrabold text-pink-950 last:border-r-0"
+                                  >
+                                    {columnLabel}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((row) => (
+                                <tr
+                                  key={row.purok}
+                                  className={`border-b border-pink-100 last:border-b-0 ${
+                                    row.rank === 1 ? 'bg-red-50' : 'bg-white even:bg-pink-50/40'
+                                  }`}
+                                >
+                                  {summaryColumns.map(([columnKey]) => (
+                                    <td
+                                      key={columnKey}
+                                      className={`border-r border-pink-100 px-4 py-3 last:border-r-0 ${
+                                        columnKey === 'purok' || columnKey === 'rank' || columnKey === 'priorityScore' ? 'font-bold' : ''
+                                      } ${columnKey === 'purok' ? 'whitespace-nowrap text-left' : ''}`}
+                                    >
+                                      {columnKey === 'status' ? (
+                                        <span className={`inline-flex rounded-full px-3 py-1 text-xs font-extrabold ${
+                                          row.status === 'URGENT'
+                                            ? 'bg-red-100 text-red-800'
+                                            : row.status === 'WATCH'
+                                              ? 'bg-orange-100 text-orange-800'
+                                              : 'bg-green-100 text-green-800'
+                                        }`}>
+                                          {row.status}
+                                        </span>
+                                      ) : row[columnKey]}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                <section data-summary-pdf-section className="rounded-xl border border-pink-200 bg-pink-50/70 p-4 sm:p-5">
+                  <h4 className="mb-3 text-center text-xl font-extrabold text-pink-900 sm:text-2xl">
+                    Comparison Summary
+                  </h4>
+                  <div className="mx-auto max-w-5xl space-y-3 text-base leading-relaxed text-slate-800 sm:text-lg">
+                    {comparisonSummaryParagraphs.map((paragraph, index) => (
+                      <p key={`comparison-summary-${index}`}>{paragraph}</p>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              <div className="border-t border-pink-100 pt-4 text-center">
+                <p className="text-lg font-bold text-slate-900 sm:text-xl">
+                  Do you want to export it as a PDF file?
+                </p>
+                {summaryExportError && (
+                  <p role="alert" className="mt-2 text-sm font-semibold text-red-700">{summaryExportError}</p>
+                )}
+                <div className="mt-3 flex justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void confirmSummaryExport()}
+                    disabled={summaryExporting}
+                    className="min-w-24 rounded-lg bg-pink-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-pink-700 disabled:opacity-60"
+                  >
+                    {summaryExporting ? 'Exporting…' : 'Yes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSummaryOpen(false)}
+                    disabled={summaryExporting}
+                    className="min-w-24 rounded-lg border border-pink-200 bg-white px-5 py-2.5 text-sm font-bold text-pink-800 hover:bg-pink-50 disabled:opacity-60"
+                  >
+                    No
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>,
+        document.body
+      )}
 
     </div>
   );

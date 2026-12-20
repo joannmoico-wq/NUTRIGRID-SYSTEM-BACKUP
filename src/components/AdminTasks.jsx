@@ -19,6 +19,7 @@ import MonthYearPicker from './MonthYearPicker';
 import SegmentedToggle from './SegmentedToggle';
 import { TASK_PUROK_OPTIONS } from '../utils/purok';
 import { ADMIN_ACTION_GRADIENT, ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
+import CancelConfirmationButton from './CancelConfirmationButton';
 
 const PRIORITIES = ['High', 'Normal', 'Low'];
 const FILTERS = ['All', 'Overdue', 'Pending', 'In Progress', 'Completed'];
@@ -639,15 +640,15 @@ export default function AdminTasks({
               />
             </label>
             <div className="flex justify-end gap-2">
-              <button
+              <CancelConfirmationButton
                 type="button"
-                onClick={() => setReschedulingTask(null)}
+                onConfirm={() => setReschedulingTask(null)}
                 className={`rounded-full border px-4 py-2 text-sm font-semibold ${
                   darkMode ? 'border-slate-600 text-slate-200 hover:bg-white/10' : 'border-gray-200 text-gray-600'
                 }`}
               >
                 Cancel
-              </button>
+              </CancelConfirmationButton>
               <button
                 type="submit"
                 className="rounded-full px-4 py-2 text-sm font-semibold text-white"
@@ -669,9 +670,13 @@ export default function AdminTasks({
           >
             <div className="flex items-center justify-between">
               <h2 className={`text-lg font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>{editingTask ? 'Edit task' : 'New task'}</h2>
-              <button type="button" onClick={() => { setShowForm(false); setEditingTask(null); setForm(emptyForm); }} aria-label="Close">
+              <CancelConfirmationButton
+                type="button"
+                onConfirm={() => { setShowForm(false); setEditingTask(null); setForm(emptyForm); }}
+                aria-label="Close"
+              >
                 <X size={20} />
-              </button>
+              </CancelConfirmationButton>
             </div>
 
             <label className={`block text-xs font-semibold ${mutedTextClass}`}>

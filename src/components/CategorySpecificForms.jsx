@@ -13,7 +13,9 @@ import {
   sanitizePersonName,
 } from '../utils/personName';
 import { attachFormFieldProgression } from '../utils/formFieldProgression';
-import { digitsOnly } from '../utils/contactNumber';
+import { digitsOnly, toPhilippineMobileStorageValue } from '../utils/contactNumber';
+import PhilippinePhoneInput from './PhilippinePhoneInput';
+import CancelConfirmationButton from './CancelConfirmationButton';
 import {
   buildPersonAutofillUpdates,
   getHouseholdHeadOptions,
@@ -59,11 +61,11 @@ function isFullyImmunizedAgeEligible(ageInMonths) {
   return Number.isFinite(age) && age >= 9 && age <= 12;
 }
 
-function buildPersonNameSuggestions(records = []) {
+function buildPersonNameSuggestions(records = [], { allowPeriod = false } = {}) {
   const suggestions = [];
   const indexesByName = new Map();
   const addSuggestion = (value, record, parts = null) => {
-    const name = sanitizePersonName(String(value || '')).trim().replace(/\s+/g, ' ');
+    const name = sanitizePersonName(String(value || ''), { allowPeriod }).trim().replace(/\s+/g, ' ');
     const normalizedName = name.toLocaleLowerCase();
     if (name.length < 2) return;
     const existingIndex = indexesByName.get(normalizedName);
@@ -1256,13 +1258,13 @@ export const EnvironmentalSanitationForm = ({
             initialData ? 'Update Record' : 'Save Record'
           )}
         </button>
-        <button
+        <CancelConfirmationButton
           type="button"
-          onClick={onCancel}
+          onConfirm={onCancel}
           className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold hover:bg-gray-200"
         >
           Cancel
-        </button>
+        </CancelConfirmationButton>
       </div>
     </form>
   );
@@ -1294,7 +1296,7 @@ export const ResidentsForm = ({
     const defaults = initialData ? { ...buildDefaults(), ...initialData } : buildDefaults();
     return {
       ...defaults,
-      household_head: sanitizePersonName(defaults.household_head),
+      household_head: sanitizePersonName(defaults.household_head, { allowPeriod: true }),
     };
   });
   const [photoPreview, setPhotoPreview] = useState(initialData?.photo_url || null);
@@ -1303,7 +1305,8 @@ export const ResidentsForm = ({
   const nameRecords = personNameRecords.length ? personNameRecords : residentSuggestions;
   const residentNameSuggestions = React.useMemo(
     () => buildPersonNameSuggestions(
-      nameRecords.filter((record) => initialData?.id == null || String(record.id) !== String(initialData.id))
+      nameRecords.filter((record) => initialData?.id == null || String(record.id) !== String(initialData.id)),
+      { allowPeriod: true }
     ),
     [nameRecords, initialData?.id]
   );
@@ -1366,7 +1369,7 @@ export const ResidentsForm = ({
     try {
       onSubmit({
         ...formData,
-        household_head: sanitizePersonName(formData.household_head).trim(),
+        household_head: sanitizePersonName(formData.household_head, { allowPeriod: true }).trim(),
         purok: assignedPurok || formData.purok,
         category: 'residents',
         id: initialData?.id || Date.now(),
@@ -1407,7 +1410,7 @@ export const ResidentsForm = ({
           value={formData.household_head}
           onChange={(value) => setFormData((previous) => ({
             ...previous,
-            household_head: sanitizePersonName(value),
+            household_head: sanitizePersonName(value, { allowPeriod: true }),
           }))}
           onSelect={selectResidentSuggestion}
           suggestions={residentNameSuggestions}
@@ -1481,9 +1484,9 @@ export const ResidentsForm = ({
         <button type="submit" className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 text-white py-3 rounded-lg font-bold">
           {initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
-        </button>
+        </CancelConfirmationButton>
       </div>
     </form>
   );
@@ -1521,7 +1524,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     photo_url: null,
     visited_by: userName,
     ...initialData,
-    contact_number: digitsOnly(initialData?.contact_number),
+    contact_number: toPhilippineMobileStorageValue(initialData?.contact_number),
     iron_folic_acid: digitsOnly(initialData?.iron_folic_acid),
   }));
 
@@ -1532,7 +1535,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
       setFormData((prev) => ({
         ...prev,
         ...initialData,
-        contact_number: digitsOnly(initialData.contact_number),
+        contact_number: toPhilippineMobileStorageValue(initialData.contact_number),
         iron_folic_acid: digitsOnly(initialData.iron_folic_acid),
       }));
     }
@@ -1567,7 +1570,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
         ...previous,
         ...updates,
         ...splitPersonNameSuggestion(suggestion),
-        contact_number: digitsOnly(updates.contact_number ?? previous.contact_number),
+        contact_number: toPhilippineMobileStorageValue(updates.contact_number ?? previous.contact_number),
       };
     });
   };
@@ -1578,7 +1581,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     setIsSubmitting(true);
     onSubmit({
       ...formData,
-      contact_number: digitsOnly(formData.contact_number),
+      contact_number: toPhilippineMobileStorageValue(formData.contact_number),
       iron_folic_acid: digitsOnly(formData.iron_folic_acid),
       purok: assignedPurok || formData.purok,
       age: calculateAgeInYears(formData.birthday),
@@ -1720,7 +1723,12 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Contact Number *</label>
-        <input type="tel" inputMode="numeric" pattern="[0-9]*" required value={formData.contact_number} onChange={(e) => updateField('contact_number', digitsOnly(e.target.value))} className={fieldClass} placeholder="e.g., 09171234567" />
+        <PhilippinePhoneInput
+          required
+          value={formData.contact_number}
+          onChange={(value) => updateField('contact_number', value)}
+          className={`${fieldClass} !px-0 !py-0`}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -1748,18 +1756,18 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">LMP *</label>
+          <label className="block h-[2.75rem] text-sm leading-5 font-semibold text-gray-700 mb-2">LMP *</label>
           <input type="date" required value={formData.lmp} onChange={(e) => updateField('lmp', e.target.value)} className={fieldClass} />
         </div>
         <div>
-          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">Expected Date of Delivery *</label>
+          <label className="block h-[2.75rem] text-sm leading-5 font-semibold text-gray-700 mb-2">Expected Date of Delivery *</label>
           <input type="date" required value={formData.expected_date_of_delivery} onChange={(e) => updateField('expected_date_of_delivery', e.target.value)} className={fieldClass} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">PhilHealth Member (Y/N) *</label>
+          <label className="block h-[2.75rem] text-sm leading-5 font-semibold text-gray-700 mb-2">PhilHealth Member (Y/N) *</label>
           <select required value={formData.philhealth_member} onChange={(e) => updateField('philhealth_member', e.target.value)} className={fieldClass}>
             <option value="">Select...</option>
             <option value="Y">Y</option>
@@ -1767,7 +1775,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
           </select>
         </div>
         <div>
-          <label className="block min-h-[2.75rem] text-sm font-semibold text-gray-700 mb-2">4Ps Beneficiary (Y/N) *</label>
+          <label className="block h-[2.75rem] text-sm leading-5 font-semibold text-gray-700 mb-2">4Ps Beneficiary (Y/N) *</label>
           <select required value={formData.four_ps_beneficiary} onChange={(e) => updateField('four_ps_beneficiary', e.target.value)} className={fieldClass}>
             <option value="">Select...</option>
             <option value="Y">Y</option>
@@ -1812,9 +1820,9 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-pink-500 to-rose-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
-        </button>
+        </CancelConfirmationButton>
       </div>
     </form>
   );
@@ -1851,7 +1859,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     photo_url: null,
     visited_by: userName,
     ...initialData,
-    contact_number: digitsOnly(initialData?.contact_number),
+    contact_number: toPhilippineMobileStorageValue(initialData?.contact_number),
     iron_folic_acid: digitsOnly(initialData?.iron_folic_acid),
     vitamin_a_count: initialData?.vitamin_a === 'Post-partum Women (200,000 IU)'
       ? '200000'
@@ -1892,7 +1900,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
         ...previous,
         ...updates,
         ...splitPersonNameSuggestion(suggestion),
-        contact_number: digitsOnly(updates.contact_number ?? previous.contact_number),
+        contact_number: toPhilippineMobileStorageValue(updates.contact_number ?? previous.contact_number),
       };
     });
   };
@@ -1903,7 +1911,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     setIsSubmitting(true);
     onSubmit({
       ...formData,
-      contact_number: digitsOnly(formData.contact_number),
+      contact_number: toPhilippineMobileStorageValue(formData.contact_number),
       iron_folic_acid: digitsOnly(formData.iron_folic_acid),
       vitamin_a: postpartumVitaminAEligible && postpartumVitaminAGiven
         ? 'Post-partum Women (200,000 IU)'
@@ -2045,7 +2053,12 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">Contact Number *</label>
-        <input type="tel" inputMode="numeric" pattern="[0-9]*" required value={formData.contact_number} onChange={(e) => updateField('contact_number', digitsOnly(e.target.value))} className={fieldClass} placeholder="e.g., 09171234567" />
+        <PhilippinePhoneInput
+          required
+          value={formData.contact_number}
+          onChange={(value) => updateField('contact_number', value)}
+          className={`${fieldClass} !px-0 !py-0`}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -2175,9 +2188,9 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-red-600 to-red-700 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
-        </button>
+        </CancelConfirmationButton>
       </div>
     </form>
   );
@@ -2613,9 +2626,9 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
-        </button>
+        </CancelConfirmationButton>
       </div>
     </form>
   );
@@ -2829,9 +2842,9 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-violet-500 to-purple-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <button type="button" onClick={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
-        </button>
+        </CancelConfirmationButton>
       </div>
     </form>
   );
