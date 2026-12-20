@@ -31,8 +31,8 @@ import {
   buildNutritionComparisonSummary,
   buildWashComparisonSummary,
   formatMonthComparisonLabel,
+  getSummaryMonthKeys,
   getSummaryPdfPageBreaks,
-  getPreviousMonthKey,
   rankMapSummary,
 } from '../utils/mapSummary';
 import MonthYearPicker from './MonthYearPicker';
@@ -611,12 +611,19 @@ const InteractiveMapComponent = ({
   const [selectedPurokId, setSelectedPurokId] = useState(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [mapMonth, setMapMonth] = useState(currentMonthKey);
+  const [comparisonMonth, setComparisonMonth] = useState('');
   const [summaryZoom, setSummaryZoom] = useState(60);
   const [summaryExporting, setSummaryExporting] = useState(false);
   const [summaryExportError, setSummaryExportError] = useState('');
   const summaryContentRef = useRef(null);
   const summaryScrollRef = useRef(null);
   const summaryTableContainerRef = useRef(null);
+  const selectMapMonth = (month) => {
+    if (!month) return;
+    if (month === comparisonMonth) setComparisonMonth(mapMonth);
+    setMapMonth(month);
+    setSummaryExportError('');
+  };
   useEffect(() => {
     if (!summaryOpen) return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -698,44 +705,41 @@ const InteractiveMapComponent = ({
     }),
     { records: 0, households: 0, noPotableWater: 0, noSanitaryToilets: 0 }
   );
-  const previousMonth = getPreviousMonthKey(mapMonth);
-  const previousMonthDatasets = useMemo(
-    () => filterMapDatasetsByMonth(allDatasets, previousMonth),
-    [allDatasets, previousMonth]
-  );
-  const selectedMonthDatasets = useMemo(
-    () => filterMapDatasetsByMonth(allDatasets, mapMonth),
-    [allDatasets, mapMonth]
-  );
   const summaryView = mapMode === 'wash' ? 'wash' : 'nutrition';
-  const rankedPreviousRows = useMemo(() => rankMapSummary(
-    PUROK_OPTIONS.map((name) => ({
-      name,
-      stats: makePurokStats(name, previousMonthDatasets),
-    })),
-    summaryView
-  ), [previousMonthDatasets, summaryView]);
-  const rankedSelectedRows = useMemo(() => rankMapSummary(
-    PUROK_OPTIONS.map((name) => ({
-      name,
-      stats: makePurokStats(name, selectedMonthDatasets),
-    })),
-    summaryView
-  ), [selectedMonthDatasets, summaryView]);
-  const comparisonLabel = formatMonthComparisonLabel(previousMonth, mapMonth);
-  const previousMonthLabel = formatMonthLabel(previousMonth);
-  const selectedMonthLabel = formatMonthLabel(mapMonth);
-  const comparisonPeriod = previousMonth.slice(0, 4) === mapMonth.slice(0, 4)
-    ? `${previousMonthLabel.replace(/ \d{4}$/, '')} to ${selectedMonthLabel}`
-    : `${previousMonthLabel} to ${selectedMonthLabel}`;
-  const monthTables = [
-    { key: 'previous', label: previousMonthLabel.toUpperCase(), rows: rankedPreviousRows },
-    { key: 'selected', label: selectedMonthLabel.toUpperCase(), rows: rankedSelectedRows },
-  ];
+  const summaryMonthKeys = useMemo(
+    () => getSummaryMonthKeys(mapMonth, comparisonMonth),
+    [mapMonth, comparisonMonth]
+  );
+  const monthTables = useMemo(
+    () => summaryMonthKeys.map((month) => {
+      const monthDatasets = filterMapDatasetsByMonth(allDatasets, month);
+      return {
+        key: month,
+        label: formatMonthLabel(month).toUpperCase(),
+        rows: rankMapSummary(
+          PUROK_OPTIONS.map((name) => ({
+            name,
+            stats: makePurokStats(name, monthDatasets),
+          })),
+          summaryView
+        ),
+      };
+    }),
+    [allDatasets, summaryMonthKeys, summaryView]
+  );
+  const hasMonthComparison = monthTables.length === 2;
+  const comparisonLabel = hasMonthComparison
+    ? formatMonthComparisonLabel(summaryMonthKeys[0], summaryMonthKeys[1])
+    : formatMonthLabel(mapMonth).toUpperCase();
+  const comparisonPeriod = hasMonthComparison
+    ? summaryMonthKeys[0].slice(0, 4) === summaryMonthKeys[1].slice(0, 4)
+      ? `${formatMonthLabel(summaryMonthKeys[0]).replace(/ \d{4}$/, '')} to ${formatMonthLabel(summaryMonthKeys[1])}`
+      : `${formatMonthLabel(summaryMonthKeys[0])} to ${formatMonthLabel(summaryMonthKeys[1])}`
+    : formatMonthLabel(mapMonth);
   const summaryTitle = `${mapMode === 'wash' ? 'WASH' : 'Nutrition'} Summary · ${comparisonLabel}`;
-  const comparisonSummaryParagraphs = summaryView === 'wash'
-    ? buildWashComparisonSummary(comparisonPeriod, rankedSelectedRows)
-    : buildNutritionComparisonSummary(comparisonPeriod, rankedSelectedRows);
+  const summaryParagraphs = summaryView === 'wash'
+    ? buildWashComparisonSummary(comparisonPeriod, monthTables[monthTables.length - 1].rows)
+    : buildNutritionComparisonSummary(comparisonPeriod, monthTables[monthTables.length - 1].rows);
   const markerSize = Math.min(46, Math.max(34, 34 + (mapZoom - 15) * 3));
   const selectedPurok = puroks.find(({ id }) => id === selectedPurokId);
   const selectedPurokBoundary = selectedPurok
@@ -846,7 +850,7 @@ const InteractiveMapComponent = ({
         pageStart += sliceHeight;
       });
 
-      pdf.save(`alawihao-${mapMode}-summary-${previousMonth}-vs-${mapMonth}.pdf`);
+      pdf.save(`alawihao-${mapMode}-summary-${summaryMonthKeys.join('-vs-')}.pdf`);
     } finally {
       exportClone.remove();
     }
@@ -952,11 +956,7 @@ const InteractiveMapComponent = ({
             <div className="flex items-center">
               <MonthYearPicker
                 value={mapMonth}
-                onChange={(month) => {
-                  if (!month) return;
-                  setMapMonth(month);
-                  setSummaryExportError('');
-                }}
+                onChange={selectMapMonth}
                 label="Filter map by month and year"
                 includeAllMonths={false}
                 compact
@@ -1304,19 +1304,46 @@ const InteractiveMapComponent = ({
               >
                 <div className="flex flex-wrap items-end justify-center gap-3">
                   <div className="flex flex-col gap-1">
-                    <span className="text-center text-xs font-bold uppercase tracking-wide text-pink-900">Month / Year</span>
-                    <MonthYearPicker
-                      value={mapMonth}
-                      onChange={(month) => {
-                        if (!month) return;
-                        setMapMonth(month);
-                        setSummaryExportError('');
-                      }}
-                      label="Summary month and year"
-                      includeAllMonths={false}
-                      compact
-                      buttonClassName="border-violet-300 text-slate-800"
-                    />
+                    <span className="text-center text-xs font-bold uppercase tracking-wide text-pink-900">Select 1 or 2 months</span>
+                    <div className="flex items-center justify-center gap-2">
+                      <MonthYearPicker
+                        value={mapMonth}
+                        onChange={selectMapMonth}
+                        label="Summary month and year"
+                        includeAllMonths={false}
+                        compact
+                        buttonClassName="border-violet-300 text-slate-800"
+                      />
+                      {comparisonMonth && (
+                        <span className="text-xs font-bold uppercase text-pink-700">vs.</span>
+                      )}
+                      <MonthYearPicker
+                        value={comparisonMonth}
+                        onChange={(month) => {
+                          setComparisonMonth(month === mapMonth ? '' : month);
+                          setSummaryExportError('');
+                        }}
+                        label="Optional comparison month"
+                        emptyLabel="Add month"
+                        includeAllMonths={false}
+                        defaultYear={Number(mapMonth.slice(0, 4))}
+                        compact
+                        buttonClassName="border-violet-300 text-slate-800"
+                      />
+                      {comparisonMonth && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setComparisonMonth('');
+                            setSummaryExportError('');
+                          }}
+                          aria-label="Remove comparison month"
+                          className="rounded-lg border border-pink-200 bg-white p-2 text-pink-800 hover:bg-pink-100"
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-col items-center gap-1">
@@ -1346,7 +1373,9 @@ const InteractiveMapComponent = ({
                   </div>
 
                   <div className="flex flex-col items-center gap-1">
-                    <span className="text-xs font-bold uppercase tracking-wide text-pink-900">Comparison</span>
+                    <span className="text-xs font-bold uppercase tracking-wide text-pink-900">
+                      {hasMonthComparison ? 'Comparison' : 'Selected month'}
+                    </span>
                     <span className="rounded-lg border border-pink-200 bg-white px-3 py-2 text-sm font-extrabold text-pink-800">
                       {comparisonLabel}
                     </span>
@@ -1395,11 +1424,11 @@ const InteractiveMapComponent = ({
                   {summaryTitle}
                 </h3>
                 <div className="space-y-5">
-                  {monthTables.map(({ key, label, rows }) => (
+                  {monthTables.map(({ key, label, rows }, index) => (
                     <section key={key} data-summary-pdf-section className="space-y-2">
                       <h4 className="text-center text-lg font-extrabold text-pink-900">{label}</h4>
                       <div
-                        ref={key === 'previous' ? summaryTableContainerRef : undefined}
+                        ref={index === 0 ? summaryTableContainerRef : undefined}
                         className="scroll-mt-40 max-w-full overflow-x-auto"
                       >
                         <div
@@ -1461,11 +1490,11 @@ const InteractiveMapComponent = ({
 
                 <section data-summary-pdf-section className="rounded-xl border border-pink-200 bg-pink-50/70 p-4 sm:p-5">
                   <h4 className="mb-3 text-center text-xl font-extrabold text-pink-900 sm:text-2xl">
-                    Comparison Summary
+                    {hasMonthComparison ? 'Comparison Summary' : 'Monthly Summary'}
                   </h4>
                   <div className="mx-auto max-w-5xl space-y-3 text-base leading-relaxed text-slate-800 sm:text-lg">
-                    {comparisonSummaryParagraphs.map((paragraph, index) => (
-                      <p key={`comparison-summary-${index}`}>{paragraph}</p>
+                    {summaryParagraphs.map((paragraph, index) => (
+                      <p key={`summary-${index}`}>{paragraph}</p>
                     ))}
                   </div>
                 </section>

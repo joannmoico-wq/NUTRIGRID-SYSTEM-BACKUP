@@ -4,6 +4,7 @@ import {
   buildNutritionComparisonSummary,
   buildWashComparisonSummary,
   formatMonthComparisonLabel,
+  getSummaryMonthKeys,
   getSummaryPdfPageBreaks,
   getPreviousMonthKey,
   rankMapSummary,
@@ -19,6 +20,12 @@ test('formats month comparisons without years unless they differ', () => {
   assert.equal(formatMonthComparisonLabel('2026-10', '2026-11'), 'OCTOBER VS. NOVEMBER');
   assert.equal(formatMonthComparisonLabel('2026-12', '2027-01'), 'DECEMBER 2026 VS. JANUARY 2027');
   assert.equal(formatMonthComparisonLabel('invalid', '2026-11'), '');
+});
+
+test('uses one or two distinct months in chronological order for the summary', () => {
+  assert.deepEqual(getSummaryMonthKeys('2026-11'), ['2026-11']);
+  assert.deepEqual(getSummaryMonthKeys('2026-11', '2026-10'), ['2026-10', '2026-11']);
+  assert.deepEqual(getSummaryMonthKeys('2026-11', '2026-11'), ['2026-11']);
 });
 
 test('keeps PDF page breaks at preferred section boundaries or table row boundaries', () => {
@@ -39,6 +46,13 @@ test('builds the requested nutrition comparison narrative from ranked month data
   ]);
 });
 
+test('builds a monthly nutrition summary without comparison wording', () => {
+  const [firstParagraph] = buildNutritionComparisonSummary('November 2026', [
+    { purok: 'Purok 5', priorityScore: 5, severe: 1, underweight: 1, pregnant: 7, lactating: 5 },
+  ]);
+  assert.match(firstParagraph, /^For November 2026, Purok 5 ranked #1/);
+});
+
 test('builds a WASH comparison summary from the selected month ranking and counts', () => {
   assert.deepEqual(buildWashComparisonSummary('September to October 2026', [
     { purok: 'Purok 3', priorityScore: 2, noPotableWater: 1, noSanitaryToilets: 0 },
@@ -46,6 +60,13 @@ test('builds a WASH comparison summary from the selected month ranking and count
     'From September to October 2026, Purok 3 ranked #1 in WASH priority with a Priority Score of 2, recording 1 household without potable water and 0 households without a sanitary toilet.',
     'Prioritizing follow-up verification, water-access support, and sanitation interventions in Purok 3 is recommended.',
   ]);
+});
+
+test('builds a monthly WASH summary without comparison wording', () => {
+  const [firstParagraph] = buildWashComparisonSummary('November 2026', [
+    { purok: 'Purok 3', priorityScore: 2, noPotableWater: 1, noSanitaryToilets: 0 },
+  ]);
+  assert.match(firstParagraph, /^For November 2026, Purok 3 ranked #1/);
 });
 
 test('recommends follow-up when WASH gaps are recorded despite a zero score', () => {

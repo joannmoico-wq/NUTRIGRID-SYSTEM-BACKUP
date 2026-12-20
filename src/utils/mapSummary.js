@@ -15,6 +15,12 @@ export function getPreviousMonthKey(monthKey) {
     : `${year}-${String(month - 1).padStart(2, '0')}`;
 }
 
+export function getSummaryMonthKeys(primaryMonth, comparisonMonth = '') {
+  return Array.from(new Set([primaryMonth, comparisonMonth].filter(
+    (month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month || '')
+  ))).sort();
+}
+
 export function formatMonthComparisonLabel(previousMonth, selectedMonth) {
   const previousMatch = /^(\d{4})-(\d{2})$/.exec(previousMonth || '');
   const selectedMatch = /^(\d{4})-(\d{2})$/.exec(selectedMonth || '');
@@ -100,10 +106,11 @@ export function buildNutritionComparisonSummary(periodLabel, rankedRows) {
   const [first, second, third] = topRows;
   if (!first) return ['No Purok records are available for this comparison.'];
 
+  const periodPrefix = periodLabel.includes(' to ') ? `From ${periodLabel}` : `For ${periodLabel}`;
   const rankingFollowup = topRows.slice(1)
     .map((row) => `${row.purok} with a score of ${count(row.priorityScore)}`)
     .join(', and ');
-  const firstParagraph = `From ${periodLabel}, ${first.purok} ranked #1 in nutrition priority with a Priority Score of ${count(first.priorityScore)}, recording ${nutritionCaseCounts(first)}.${
+  const firstParagraph = `${periodPrefix}, ${first.purok} ranked #1 in nutrition priority with a Priority Score of ${count(first.priorityScore)}, recording ${nutritionCaseCounts(first)}.${
     rankingFollowup ? ` It was followed by ${rankingFollowup}.` : ''
   }`;
   const secondParagraph = second && third
@@ -131,7 +138,8 @@ export function buildWashComparisonSummary(periodLabel, rankedRows) {
   const waterGaps = count(first.noPotableWater);
   const toiletGaps = count(first.noSanitaryToilets);
   const householdLabel = (value) => `household${value === 1 ? '' : 's'}`;
-  const firstParagraph = `From ${periodLabel}, ${first.purok} ranked #1 in WASH priority with a Priority Score of ${count(first.priorityScore)}, recording ${waterGaps} ${householdLabel(waterGaps)} without potable water and ${toiletGaps} ${householdLabel(toiletGaps)} without a sanitary toilet.`;
+  const periodPrefix = periodLabel.includes(' to ') ? `From ${periodLabel}` : `For ${periodLabel}`;
+  const firstParagraph = `${periodPrefix}, ${first.purok} ranked #1 in WASH priority with a Priority Score of ${count(first.priorityScore)}, recording ${waterGaps} ${householdLabel(waterGaps)} without potable water and ${toiletGaps} ${householdLabel(toiletGaps)} without a sanitary toilet.`;
   const recommendation = count(first.priorityScore) === 0 && (waterGaps > 0 || toiletGaps > 0)
     ? `Even with a Priority Score of 0, these recorded sanitation and water-access gaps should still be addressed. Follow-up verification and intervention in ${first.purok} are therefore recommended.`
     : `Prioritizing follow-up verification, water-access support, and sanitation interventions in ${first.purok} is recommended.`;

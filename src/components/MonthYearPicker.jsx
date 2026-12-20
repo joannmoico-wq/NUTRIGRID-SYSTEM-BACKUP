@@ -20,6 +20,7 @@ export default function MonthYearPicker({
   darkMode = false,
   minYear = 2000,
   maxYear,
+  defaultYear,
   buttonClassName = '',
   compact = false,
   chevronSize = compact ? 13 : 16,
@@ -29,9 +30,13 @@ export default function MonthYearPicker({
   const panelRef = useRef(null);
   const [panelPosition, setPanelPosition] = useState(null);
   const now = new Date();
+  const [emptyYear, setEmptyYear] = useState(defaultYear ?? now.getFullYear());
+  useEffect(() => {
+    if (!value) setEmptyYear(defaultYear ?? now.getFullYear());
+  }, [defaultYear, value]);
   const [selectedYear, selectedMonth] = /^\d{4}-\d{2}$/.test(value || '')
     ? value.split('-').map(Number)
-    : [now.getFullYear(), now.getMonth() + 1];
+    : [emptyYear, now.getMonth() + 1];
   const lastYear = Math.max(maxYear ?? now.getFullYear() + 5, selectedYear);
   const years = Array.from({ length: Math.max(1, lastYear - minYear + 1) }, (_, index) => minYear + index);
   const selectedLabel = value
@@ -144,7 +149,8 @@ export default function MonthYearPicker({
               value={selectedYear}
               onChange={(event) => {
                 const year = Number(event.target.value);
-                onChange(monthValue(year, selectedMonth));
+                if (value) onChange(monthValue(year, selectedMonth));
+                else setEmptyYear(year);
               }}
               className={`w-full appearance-none rounded-md border py-2 pl-3 pr-9 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-violet-300 ${selectedYearClass}`}
             >

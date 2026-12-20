@@ -830,6 +830,10 @@ async function syncPendingRecordsUnlocked({ includeShared = false } = {}) {
     if (changed) localStorage.setItem(key, JSON.stringify(records));
   }
 
+  if (results.backgroundSynced) {
+    await notifyBackgroundRecordSyncComplete(results.backgroundSynced);
+  }
+
   const logError = await writeSyncLog(
     session.user.id,
     results.records,
@@ -842,9 +846,6 @@ async function syncPendingRecordsUnlocked({ includeShared = false } = {}) {
 
   if (results.errors.length) console.error('Sync errors:', results.errors);
   else localStorage.setItem(FIELD_MAPPING_VERSION_KEY, FIELD_MAPPING_VERSION);
-  if (results.backgroundSynced) {
-    await notifyBackgroundRecordSyncComplete(results.backgroundSynced);
-  }
   console.log(`Sync finished: ${results.synced} uploaded, ${results.errors.length} failed`);
   return results;
 }

@@ -3461,6 +3461,11 @@ const NutriGridMobile = () => {
         errors: [...(deletionResult.errors || []), ...(recordResult.errors || [])],
         skipped: deletionResult.skipped || recordResult.skipped,
       };
+      if (result.synced > 0) {
+        showSyncNotification(
+          `${result.synced} ${result.synced === 1 ? 'record' : 'records'} synced and saved in the Admin Dashboard and database.`
+        );
+      }
       if (result.skipped === 'not-signed-in' && isAuthenticated && navigator.onLine) {
         setCurrentUser(null);
         setIsAuthenticated(false);
@@ -3477,12 +3482,6 @@ const NutriGridMobile = () => {
       );
       setPendingVisits(latestVisits);
       setRecordsRefresh((version) => version + 1);
-
-      if (result.synced > 0) {
-        showSyncNotification(
-          `${result.synced} ${result.synced === 1 ? 'record' : 'records'} synced and saved in the Admin Dashboard and database.`
-        );
-      }
 
       if (notify) {
         if (result.skipped === 'offline') {

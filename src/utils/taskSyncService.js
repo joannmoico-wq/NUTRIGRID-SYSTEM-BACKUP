@@ -226,13 +226,21 @@ function removePendingTaskNotification(taskId) {
 }
 
 async function sendPendingTaskNotification(taskId, notificationType = 'assigned') {
+  const current = await supabase.auth.getSession();
+  const currentSession = current.data.session;
+  if (
+    !current.error &&
+    currentSession?.access_token &&
+    currentSession.expires_at &&
+    currentSession.expires_at * 1000 > Date.now() + 60_000
+  ) {
+    return invokeTaskNotification(taskId, currentSession.access_token, notificationType);
+  }
+
   const refresh = await supabase.auth.refreshSession();
-  const session = refresh.data.session;
-  if (refresh.error || !session?.access_token) {
-    const current = await supabase.auth.getSession();
-    const currentSession = current.data.session;
+  const refreshedSession = refresh.data.session;
+  if (refresh.error || !refreshedSession?.access_token) {
     if (
-      current.error ||
       !currentSession?.access_token ||
       !currentSession.expires_at ||
       currentSession.expires_at * 1000 <= Date.now()
@@ -244,7 +252,7 @@ async function sendPendingTaskNotification(taskId, notificationType = 'assigned'
     }
     return invokeTaskNotification(taskId, currentSession.access_token, notificationType);
   }
-  return invokeTaskNotification(taskId, session.access_token, notificationType);
+  return invokeTaskNotification(taskId, refreshedSession.access_token, notificationType);
 }
 
 async function sendTaskNotification(taskId, result, notificationType = 'assigned') {

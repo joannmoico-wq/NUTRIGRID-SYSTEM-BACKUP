@@ -270,7 +270,7 @@ export async function notifyBackgroundRecordSyncComplete(count) {
       body: `${count} offline ${count === 1 ? 'record was' : 'records were'} synced to the Admin Dashboard.`,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      tag: `nutrigrid-record-sync-${Date.now()}`,
+      tag: 'nutrigrid-record-sync',
       data: { url: '/' },
     });
     return true;

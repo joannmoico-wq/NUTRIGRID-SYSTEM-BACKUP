@@ -425,6 +425,20 @@ async function syncRecordsInBackground() {
   await sync();
 }
 
+async function showRecordSyncNotification(body) {
+  try {
+    await self.registration.showNotification('NutriGrid data synced', {
+      body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: 'nutrigrid-record-sync',
+      data: { url: '/' },
+    });
+  } catch (error) {
+    console.error('Background records synced, but the notification could not be shown:', error);
+  }
+}
+
 async function syncQueuedRecordsInBackground() {
   const queuedRecords = await readQueuedSyncRecords();
   let synced = 0;
@@ -434,6 +448,13 @@ async function syncQueuedRecordsInBackground() {
       await uploadQueuedRecord(item);
       await removeQueuedSyncRecord(item.queueId);
       synced++;
+      if (synced === 1) {
+        await showRecordSyncNotification(
+          queuedRecords.length > 1
+            ? 'An offline record synced to the Admin Dashboard. NutriGrid is checking the remaining records.'
+            : 'Your offline record synced to the Admin Dashboard.'
+        );
+      }
     } catch (error) {
       console.error('Background record sync failed:', error);
       errors.push(error);
@@ -441,17 +462,9 @@ async function syncQueuedRecordsInBackground() {
   }
 
   if (synced) {
-    try {
-      await self.registration.showNotification('NutriGrid data synced', {
-        body: `${synced} offline ${synced === 1 ? 'record was' : 'records were'} synced to the Admin Dashboard.`,
-        icon: '/icon-192.png',
-        badge: '/icon-192.png',
-        tag: `nutrigrid-record-sync-${Date.now()}`,
-        data: { url: '/' },
-      });
-    } catch (error) {
-      console.error('Background records synced, but the notification could not be shown:', error);
-    }
+    await showRecordSyncNotification(
+      `${synced} offline ${synced === 1 ? 'record was' : 'records were'} synced to the Admin Dashboard.`
+    );
   }
   if (errors.length) throw errors[0];
 }
