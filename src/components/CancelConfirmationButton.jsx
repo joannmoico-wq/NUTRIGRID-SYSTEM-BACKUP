@@ -3,6 +3,7 @@ import ConfirmActionDialog from './ConfirmActionDialog';
 
 export default function CancelConfirmationButton({
   onConfirm,
+  hasData = true,
   children = 'Cancel',
   ...buttonProps
 }) {
@@ -13,7 +14,10 @@ export default function CancelConfirmationButton({
       <button
         {...buttonProps}
         type={buttonProps.type || 'button'}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (hasData) setOpen(true);
+          else onConfirm();
+        }}
       >
         {children}
       </button>

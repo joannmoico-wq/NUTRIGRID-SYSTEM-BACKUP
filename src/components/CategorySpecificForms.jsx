@@ -21,6 +21,7 @@ import {
   getHouseholdHeadOptions,
 } from '../utils/personRecordAutofill';
 import { getEnvironmentalTotalPopulation } from '../utils/environmentalPopulation';
+import { hasUserEnteredFormData } from '../utils/formDataPresence';
 import {
   getEnvironmentalHouseholdCountErrors,
   isTotalHouseholdCountInputAllowed,
@@ -31,6 +32,7 @@ import {
   getVitaminADose,
   isPostpartumVitaminAEligible,
 } from '../utils/vitaminA';
+import { getPhilippineDateInputValue } from '../utils/philippineDateTime';
 
 /**
  * CATEGORY-SPECIFIC FORMS FOR NUTRIGRID
@@ -618,6 +620,11 @@ export const EnvironmentalSanitationForm = ({
     visited_by: userName,
     notes: '',
     photo_url: null,
+  });
+  const hasFormData = hasUserEnteredFormData(formData, {
+    existingRecord: Boolean(initialData),
+    ignoredFields: ['total_population', 'visited_by'],
+    defaultValues: { visit_date: new Date().toISOString().split('T')[0] },
   });
   const totalPopulation = getEnvironmentalTotalPopulation(
     formData.male_count,
@@ -1261,6 +1268,7 @@ export const EnvironmentalSanitationForm = ({
         <CancelConfirmationButton
           type="button"
           onConfirm={onCancel}
+          hasData={hasFormData}
           className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold hover:bg-gray-200"
         >
           Cancel
@@ -1282,6 +1290,7 @@ export const ResidentsForm = ({
   personNameRecords = [],
   residentSuggestions = [],
 }) => {
+  const today = getPhilippineDateInputValue();
   const buildDefaults = () => ({
     purok: '',
     household_head: '',
@@ -1298,6 +1307,11 @@ export const ResidentsForm = ({
       ...defaults,
       household_head: sanitizePersonName(defaults.household_head, { allowPeriod: true }),
     };
+  });
+  const hasFormData = hasUserEnteredFormData(formData, {
+    existingRecord: Boolean(initialData),
+    ignoredFields: ['visited_by'],
+    defaultValues: { visit_date: new Date().toISOString().split('T')[0] },
   });
   const [photoPreview, setPhotoPreview] = useState(initialData?.photo_url || null);
   const [photoError, setPhotoError] = useState('');
@@ -1438,6 +1452,7 @@ export const ResidentsForm = ({
           <input
             type="date"
             required
+            max={today}
             value={formData.visit_date}
             onChange={(e) => setFormData({ ...formData, visit_date: e.target.value })}
             className="w-full px-4 py-2 border-2 border-blue-300 rounded-lg"
@@ -1484,7 +1499,7 @@ export const ResidentsForm = ({
         <button type="submit" className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 text-white py-3 rounded-lg font-bold">
           {initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} hasData={hasFormData} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
         </CancelConfirmationButton>
       </div>
@@ -1494,6 +1509,7 @@ export const ResidentsForm = ({
 
 // Pregnant Woman registration form (BNS template)
 export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
+  const today = getPhilippineDateInputValue();
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-pink-300 rounded-lg text-sm';
   const nameSuggestions = React.useMemo(
     () => buildPersonNameSuggestions(personNameRecords),
@@ -1527,6 +1543,11 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
     contact_number: toPhilippineMobileStorageValue(initialData?.contact_number),
     iron_folic_acid: digitsOnly(initialData?.iron_folic_acid),
   }));
+  const hasFormData = hasUserEnteredFormData(formData, {
+    existingRecord: Boolean(initialData),
+    ignoredFields: ['age', 'bmi', 'visited_by'],
+    defaultValues: { date_of_registration: new Date().toISOString().split('T')[0] },
+  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -1620,6 +1641,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
           <input
             type="date"
             required
+            max={today}
             value={formData.date_of_registration}
             onChange={(e) => updateField('date_of_registration', e.target.value)}
             className={fieldClass}
@@ -1734,7 +1756,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Birthday *</label>
-          <input type="date" required value={formData.birthday} onChange={(e) => updateField('birthday', e.target.value)} className={fieldClass} />
+          <input type="date" required max={today} value={formData.birthday} onChange={(e) => updateField('birthday', e.target.value)} className={fieldClass} />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Age *</label>
@@ -1757,7 +1779,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block h-[2.75rem] text-sm leading-5 font-semibold text-gray-700 mb-2">LMP *</label>
-          <input type="date" required value={formData.lmp} onChange={(e) => updateField('lmp', e.target.value)} className={fieldClass} />
+          <input type="date" required max={today} value={formData.lmp} onChange={(e) => updateField('lmp', e.target.value)} className={fieldClass} />
         </div>
         <div>
           <label className="block h-[2.75rem] text-sm leading-5 font-semibold text-gray-700 mb-2">Expected Date of Delivery *</label>
@@ -1820,7 +1842,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-pink-500 to-rose-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} hasData={hasFormData} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
         </CancelConfirmationButton>
       </div>
@@ -1830,6 +1852,7 @@ export const PregnantWomanForm = ({ onSubmit, onCancel, currentLocation, userNam
 
 // Lactating Woman registration form (BNS template)
 export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
+  const today = getPhilippineDateInputValue();
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-red-300 rounded-lg text-sm';
   const nameSuggestions = React.useMemo(
     () => buildPersonNameSuggestions(personNameRecords),
@@ -1865,6 +1888,11 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
       ? '200000'
       : '',
   }));
+  const hasFormData = hasUserEnteredFormData(formData, {
+    existingRecord: Boolean(initialData),
+    ignoredFields: ['age', 'bmi', 'vitamin_a_count', 'visited_by'],
+    defaultValues: { date_of_registration: new Date().toISOString().split('T')[0] },
+  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -1932,12 +1960,6 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
     setIsSubmitting(false);
   };
 
-  const currentDate = new Date();
-  const today = [
-    currentDate.getFullYear(),
-    String(currentDate.getMonth() + 1).padStart(2, '0'),
-    String(currentDate.getDate()).padStart(2, '0'),
-  ].join('-');
   const postpartumDays = calculateAgeInDays(formData.date_delivered, today);
   const postpartumVitaminAEligible = isPostpartumVitaminAEligible(formData.date_delivered, today);
   const postpartumVitaminAGiven = formData.vitamin_a === 'Post-partum Women (200,000 IU)';
@@ -1966,6 +1988,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
           <input
             type="date"
             required
+            max={today}
             value={formData.date_of_registration}
             onChange={(e) => updateField('date_of_registration', e.target.value)}
             className={fieldClass}
@@ -2064,7 +2087,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Birthday *</label>
-          <input type="date" required value={formData.birthday} onChange={(e) => updateField('birthday', e.target.value)} className={fieldClass} />
+          <input type="date" required max={today} value={formData.birthday} onChange={(e) => updateField('birthday', e.target.value)} className={fieldClass} />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Age *</label>
@@ -2188,7 +2211,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-red-600 to-red-700 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} hasData={hasFormData} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
         </CancelConfirmationButton>
       </div>
@@ -2198,6 +2221,7 @@ export const LactatingWomanForm = ({ onSubmit, onCancel, currentLocation, userNa
 
 // Monthly Natality with weight, length, and height (BNS template)
 export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
+  const today = getPhilippineDateInputValue();
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-amber-300 rounded-lg text-sm';
   const nameSuggestions = React.useMemo(
     () => buildPersonNameSuggestions(personNameRecords),
@@ -2246,6 +2270,24 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       remarks: initialData?.remarks || initialData?.notes || '',
       notes: undefined,
     };
+  });
+  const hasFormData = hasUserEnteredFormData(formData, {
+    existingRecord: Boolean(initialData),
+    ignoredFields: [
+      'aim',
+      'mother_age',
+      'newborn_babies',
+      'vitamin_a',
+      'vitamin_a_count',
+      'visited_by',
+      'w_a',
+      'h_a',
+      'w_l_h',
+    ],
+    defaultValues: {
+      month: new Date().toISOString().slice(0, 7),
+      dow: new Date().toISOString().split('T')[0],
+    },
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -2385,7 +2427,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Month *</label>
-          <input type="month" required value={formData.month} onChange={(e) => updateField('month', e.target.value)} className={fieldClass} />
+          <input type="month" required max={today.slice(0, 7)} value={formData.month} onChange={(e) => updateField('month', e.target.value)} className={fieldClass} />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Sex of Child *</label>
@@ -2413,7 +2455,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0">
             <label className="block min-h-5 text-sm font-semibold leading-tight text-gray-700 mb-2">Mother Birthday *</label>
-            <input type="date" required max={new Date().toISOString().split('T')[0]} value={formData.mother_birthday} onChange={(e) => updateField('mother_birthday', e.target.value)} className={fieldClass} />
+            <input type="date" required max={today} value={formData.mother_birthday} onChange={(e) => updateField('mother_birthday', e.target.value)} className={fieldClass} />
           </div>
           <div className="min-w-0">
             <label className="block min-h-5 text-sm font-semibold leading-tight text-gray-700 mb-2">Mother Age</label>
@@ -2437,7 +2479,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">DOB *</label>
-          <input type="date" required max={formData.dow || undefined} value={formData.dob} onChange={(e) => updateField('dob', e.target.value)} className={fieldClass} />
+          <input type="date" required max={formData.dow && formData.dow < today ? formData.dow : today} value={formData.dob} onChange={(e) => updateField('dob', e.target.value)} className={fieldClass} />
         </div>
         <div>
           <label className="block text-sm font-semibold text-gray-700 mb-2">Birth Weight (kg)</label>
@@ -2446,7 +2488,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
       </div>
       <div>
         <label className="block text-sm font-semibold text-gray-700 mb-2">DOW (Date of Weighing) *</label>
-        <input type="date" required min={formData.dob || undefined} max={new Date().toISOString().split('T')[0]} value={formData.dow} onChange={(e) => updateField('dow', e.target.value)} className={fieldClass} />
+        <input type="date" required min={formData.dob || undefined} max={today} value={formData.dow} onChange={(e) => updateField('dow', e.target.value)} className={fieldClass} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2626,7 +2668,7 @@ export const MonthlyNatalityForm = ({ onSubmit, onCancel, currentLocation, userN
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-amber-500 to-yellow-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} hasData={hasFormData} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
         </CancelConfirmationButton>
       </div>
@@ -2653,6 +2695,7 @@ function normalizeFeedingMethod(value) {
 
 // Infant Feeding — Edad ng Sanggol sa Pagbisita (BNS template)
 export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userName, initialData = null, showPhotoCapture = true, assignedPurok, personNameRecords = [] }) => {
+  const today = getPhilippineDateInputValue();
   const fieldClass = 'box-border w-full min-w-0 px-4 py-2 border-2 border-violet-300 rounded-lg text-sm';
   const nameSuggestions = React.useMemo(
     () => buildPersonNameSuggestions(personNameRecords),
@@ -2693,6 +2736,11 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
         'feeding_8_month',
       ].map((key) => [key, normalizeFeedingMethod(initial[key])]),
     ]);
+  });
+  const hasFormData = hasUserEnteredFormData(formData, {
+    existingRecord: Boolean(initialData),
+    ignoredFields: ['visited_by'],
+    defaultValues: { visit_date: new Date().toISOString().split('T')[0] },
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -2773,6 +2821,7 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
         <input
           type="date"
           required
+          max={today}
           value={formData.visit_date}
           onChange={(event) => updateField('visit_date', event.target.value)}
           className={fieldClass}
@@ -2842,7 +2891,7 @@ export const InfantFeedingForm = ({ onSubmit, onCancel, currentLocation, userNam
         <button type="submit" disabled={isSubmitting} className="flex-1 bg-gradient-to-r from-violet-500 to-purple-600 text-white py-3 rounded-lg font-bold disabled:opacity-50">
           {isSubmitting ? 'Saving...' : initialData ? 'Update Record' : 'Save Record'}
         </button>
-        <CancelConfirmationButton type="button" onConfirm={onCancel} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
+        <CancelConfirmationButton type="button" onConfirm={onCancel} hasData={hasFormData} className="px-6 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">
           Cancel
         </CancelConfirmationButton>
       </div>

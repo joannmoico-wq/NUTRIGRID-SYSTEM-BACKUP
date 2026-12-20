@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   formatPhilippineDateTime,
+  getPhilippineDateInputValue,
   getPhilippineMonthKey,
   getPhilippineMonthRange,
 } from './philippineDateTime.js';
@@ -18,6 +19,13 @@ test('formats UTC timestamps in Philippine local time', () => {
 
 test('uses Philippine local month for activity log dates', () => {
   assert.equal(getPhilippineMonthKey(new Date('2026-10-31T16:30:00.000Z')), '2026-11');
+});
+
+test('formats date inputs using the Philippine calendar date', () => {
+  assert.equal(
+    getPhilippineDateInputValue(new Date('2026-12-19T16:30:00.000Z')),
+    '2026-12-20'
+  );
 });
 
 test('builds month query bounds from Philippine midnight', () => {
