@@ -50,7 +50,11 @@ import ConfirmActionDialog from './ConfirmActionDialog';
 import CancelConfirmationButton from './CancelConfirmationButton';
 import RecordSyncStatus from './RecordSyncStatus';
 import { ImportRecordsExcelButton } from './RecordExcelActions';
-import { detectImportedRecordCategory, normalizeImportedRecordHeaders } from '../utils/recordExcel';
+import {
+  detectImportedRecordCategory,
+  getMissingRequiredImportDates,
+  normalizeImportedRecordHeaders,
+} from '../utils/recordExcel';
 import {
   getComplementaryFeedingCountsByQuarter,
   getDeliveryCountsByQuarter,
@@ -2296,13 +2300,31 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       return;
     }
 
+    const normalizedRows = normalizeImportedRecordHeaders(importedRows, category);
+    const missingDates = getMissingRequiredImportDates(normalizedRows, category);
+    if (missingDates.length) {
+      const missingDateSummary = missingDates
+        .slice(0, 10)
+        .map(({ rowNumber, label }) => `row ${rowNumber} (${label})`)
+        .join(', ');
+      const remainingCount = missingDates.length - 10;
+      setAdminConfirmation({
+        message: `Import stopped. Add valid required dates to: ${missingDateSummary}${remainingCount > 0 ? `, and ${remainingCount} more date field(s)` : ''}. Then import the file again.`,
+        action: () => {},
+        title: 'Import Excel',
+        confirmLabel: 'OK',
+        showCancel: false,
+      });
+      return;
+    }
+
     const existingRecords = getRecords(storageKey);
     const existingById = new Map(existingRecords.map((record) => [String(record.id), record]));
     const now = new Date().toISOString();
     const recordsToImport = [];
     const duplicateIdsToMarkSynced = new Set();
     let skippedDuplicates = 0;
-    normalizeImportedRecordHeaders(importedRows, category).forEach((row) => {
+    normalizedRows.forEach((row) => {
       const existingId = row.id == null || String(row.id).trim() === ''
         ? null
         : String(row.id);
@@ -2332,6 +2354,7 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       recordsToImport.push({
         ...row,
         id,
+        import_source: 'excel',
         created_by_user_id: currentUserId,
         created_at: row.created_at || now,
         updated_at: now,
@@ -2365,8 +2388,8 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
     if (!recordsToImport.length) {
       markExistingDuplicatesSynced();
       const duplicateMessage = skippedDuplicates === 1
-        ? 'This record already existed.'
-        : `This record already existed. ${skippedDuplicates} duplicate rows were skipped.`;
+        ? 'This data already exists.'
+        : `This data already exists. ${skippedDuplicates} duplicate rows were skipped.`;
       setAdminConfirmation({
         message: `${duplicateMessage} No new ${label} records were imported.`,
         action: () => {},
@@ -3889,6 +3912,17 @@ const AdminDashboard = ({ onLogout, adminName: profileName, currentUserId }) => 
       <AdminReportTable
         darkMode={darkMode}
         data={tableData}
+        importAction={
+          <ImportRecordsExcelButton
+            onImport={(rows) => importCategoryRecords(
+              STORAGE_KEYS.environmental,
+              'environmental',
+              'Environmental Sanitation',
+              rows
+            )}
+            onError={showImportError}
+          />
+        }
         scrollToRecordId={notificationTarget?.tab === 'environmentalSanitation' ? notificationTarget.rowId : undefined}
         purokFilter={adminPurokFilter}
         onPurokFilterChange={setAdminPurokFilter}

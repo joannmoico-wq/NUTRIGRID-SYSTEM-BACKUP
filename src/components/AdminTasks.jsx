@@ -20,6 +20,7 @@ import SegmentedToggle from './SegmentedToggle';
 import { TASK_PUROK_OPTIONS } from '../utils/purok';
 import { ADMIN_ACTION_GRADIENT, ADMIN_CARD_LIFT_CLASSES } from '../utils/nutriGridTheme';
 import CancelConfirmationButton from './CancelConfirmationButton';
+import { hasUserEnteredFormData } from '../utils/formDataPresence';
 
 const PRIORITIES = ['High', 'Normal', 'Low'];
 const FILTERS = ['All', 'Overdue', 'Pending', 'In Progress', 'Completed'];
@@ -202,6 +203,10 @@ export default function AdminTasks({
   const selectedBhw = bhws.find(
     (bhw) => String(bhw.id) === String(form.assigned_to_user_id)
   );
+  const hasTaskFormData = hasUserEnteredFormData(form, {
+    existingRecord: Boolean(editingTask),
+    defaultValues: { priority: 'Normal' },
+  });
 
   const monthFilteredTasks = useMemo(
     () => selectedMonth
@@ -672,6 +677,7 @@ export default function AdminTasks({
               <h2 className={`text-lg font-bold ${darkMode ? 'text-white' : 'text-gray-900'}`}>{editingTask ? 'Edit task' : 'New task'}</h2>
               <CancelConfirmationButton
                 type="button"
+                hasData={hasTaskFormData}
                 onConfirm={() => { setShowForm(false); setEditingTask(null); setForm(emptyForm); }}
                 aria-label="Close"
               >

@@ -43,6 +43,7 @@ const NON_RECORD_FIELDS = new Set([
   'photo_url',
   'residents_photo',
   'environmental_sanitation_photo',
+  'import_source',
   'no',
   '_raw',
 ]);
@@ -204,27 +205,36 @@ function normalizedFieldValue(value) {
   return normalizedText(value);
 }
 
-function sameEnteredInformation(left, right) {
-  const fields = new Set([
-    ...Object.keys(left),
-    ...Object.keys(right),
-  ]);
+function sameEnteredInformation(left, right, { sharedFieldsOnly = false } = {}) {
+  const fields = new Set(sharedFieldsOnly
+    ? Object.keys(left).filter((field) => Object.prototype.hasOwnProperty.call(right, field))
+    : [...Object.keys(left), ...Object.keys(right)]);
   fields.delete('purok');
   const aliasedFields = new Set(FIELD_ALIASES.flat());
   const comparableFields = [...fields].filter((field) =>
     !NON_RECORD_FIELDS.has(field) && !aliasedFields.has(field)
   );
   const aliasesMatch = FIELD_ALIASES.every((aliases) => {
-    const leftValue = readFirstValue(left, aliases);
-    const rightValue = readFirstValue(right, aliases);
+    const comparedAliases = sharedFieldsOnly
+      ? aliases.filter((field) =>
+          Object.prototype.hasOwnProperty.call(left, field) &&
+          Object.prototype.hasOwnProperty.call(right, field)
+        )
+      : aliases;
+    if (!comparedAliases.length) return true;
+    const leftValue = readFirstValue(left, comparedAliases);
+    const rightValue = readFirstValue(right, comparedAliases);
     if (!leftValue && !rightValue) return true;
     return normalizedFieldValue(leftValue) === normalizedFieldValue(rightValue);
   });
   if (!aliasesMatch) return false;
   const hasInformation = comparableFields.length > 0 ||
     FIELD_ALIASES.some((aliases) => aliases.some((field) =>
-      Object.prototype.hasOwnProperty.call(left, field) ||
-      Object.prototype.hasOwnProperty.call(right, field)
+      sharedFieldsOnly
+        ? Object.prototype.hasOwnProperty.call(left, field) &&
+          Object.prototype.hasOwnProperty.call(right, field)
+        : Object.prototype.hasOwnProperty.call(left, field) ||
+          Object.prototype.hasOwnProperty.call(right, field)
     ));
   return hasInformation && comparableFields.every((field) =>
     normalizedFieldValue(left[field]) === normalizedFieldValue(right[field])
@@ -244,8 +254,20 @@ export function findRecordDuplicate(
   );
 
   if (category === 'environmental') {
+    const requiredExportFields = [
+      'purok',
+      'total_hh',
+      'total_families',
+      'male_count',
+      'female_count',
+    ];
+    if (!requiredExportFields.every((field) =>
+      Object.prototype.hasOwnProperty.call(candidate, field)
+    )) return null;
+
     const samePurokRecord = existingRecords.find((record) =>
-      samePurok(record, candidate) && sameEnteredInformation(record, candidate)
+      samePurok(record, candidate) &&
+      sameEnteredInformation(record, candidate, { sharedFieldsOnly: true })
     );
     if (samePurokRecord) return { type: 'same-purok', record: samePurokRecord };
   } else if (identity) {
@@ -259,7 +281,12 @@ export function findRecordDuplicate(
   }
 
   const differentPurokRecord = existingRecords.find((record) => {
-    if (samePurok(record, candidate) || !sameEnteredInformation(record, candidate)) {
+    if (
+      samePurok(record, candidate) ||
+      !sameEnteredInformation(record, candidate, {
+        sharedFieldsOnly: category === 'environmental',
+      })
+    ) {
       return false;
     }
     if (category === 'environmental') return true;
@@ -273,6 +300,17 @@ export function findRecordDuplicate(
   return differentPurokRecord
     ? { type: 'different-purok', record: differentPurokRecord }
     : null;
+}
+
+export function removeImportedExcelDuplicates(category, records) {
+  const nonImportedRecords = records.filter((record) => record.import_source !== 'excel');
+  const importedRecords = records.filter((record) => record.import_source === 'excel');
+  const uniqueImportedRecords = importedRecords.filter((record) =>
+    !findRecordDuplicate(category, record, nonImportedRecords, {
+      includeEnvironmental: category === 'environmental',
+    })
+  );
+  return [...nonImportedRecords, ...uniqueImportedRecords];
 }
 
 export function getDuplicateRecordName(category, record) {

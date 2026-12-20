@@ -4,6 +4,7 @@ import {
   findRecordDuplicate,
   findResidentFormDuplicate,
   getResidentMiddleNameDuplicateMessage,
+  removeImportedExcelDuplicates,
   updateDuplicateRecord,
 } from './recordDuplicates.js';
 
@@ -254,6 +255,9 @@ test('environmental duplicates require exact submitted fields and explicit PWA o
     purok: 'Purok 2',
     visit_date: '2026-11-20',
     total_hh: 12,
+    total_families: 15,
+    male_count: 20,
+    female_count: 22,
     created_at: '2026-11-20T08:00:00Z',
   };
   const candidate = { ...existing, id: 'new', created_at: '2026-11-20T09:00:00Z' };
@@ -355,4 +359,29 @@ test('updates the matched record while preserving its ID, creation date, and Pur
   assert.equal(updated.purok, 'Purok 2');
   assert.equal(updated.notes, 'Updated notes');
   assert.equal(updated.photo_url, 'data:image/jpeg;base64,photo');
+});
+
+test('drops synced Excel imports when an equivalent BHW record already exists', () => {
+  const existing = {
+    id: 'bhw-record',
+    household_head: 'Maria Santos',
+    visit_date: '2026-12-20',
+    purok: 'Purok 2',
+  };
+  const duplicateImport = {
+    ...existing,
+    id: 'excel-record',
+    import_source: 'excel',
+    synced: true,
+  };
+  const newImport = {
+    ...duplicateImport,
+    id: 'new-excel-record',
+    visit_date: '2026-12-21',
+  };
+
+  assert.deepEqual(
+    removeImportedExcelDuplicates('residents', [existing, duplicateImport, newImport]),
+    [existing, newImport]
+  );
 });

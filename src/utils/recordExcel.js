@@ -6,6 +6,7 @@ const EXCLUDED_EXPORT_FIELDS = new Set([
   'residents_photo',
   'residentsPhoto',
   'environmental_sanitation_photo',
+  'import_source',
   'sync_error',
   'syncError',
   'sync_status',
@@ -45,6 +46,7 @@ const EXCLUDED_IMPORT_FIELDS = new Set([
   'residents_photo',
   'residentsPhoto',
   'environmental_sanitation_photo',
+  'import_source',
   'gps_lat',
   'gps_lng',
   'gps_latitude',
@@ -52,6 +54,46 @@ const EXCLUDED_IMPORT_FIELDS = new Set([
 ]);
 
 const IMPORT_COLUMN_ALIASES = {
+  environmental: {
+    purok: 'purok',
+    'date of visit': 'visit_date',
+    dateofvisit: 'visit_date',
+    'total hh': 'total_hh',
+    'total families': 'total_families',
+    male: 'male_count',
+    female: 'female_count',
+    'total population': 'total_population',
+    occupation: 'hh_with_occupation',
+    ws: 'toilet_sanitary',
+    op: 'toilet_not_sanitary',
+    communal: 'toilet_communal',
+    'no sanitary toilet': 'toilet_none',
+    i: 'water_level_i',
+    ii: 'water_level_ii',
+    iii: 'water_level_iii',
+    'without potable water': 'without_potable_water',
+    owned: 'electricity_owned',
+    connect: 'electricity_connected',
+    'veg. garden': 'has_veg_garden',
+    'herbal garden': 'has_herbal_garden',
+    'backyard poultry/livestock': 'has_backyard_poultry',
+    swine: 'has_swine',
+    'fish pond': 'has_fish_pond',
+    'uses iodized salt': 'uses_iodized_salt',
+    'with malunggay tree': 'has_malunggay_tree',
+    'collected': 'garbage_collect',
+    'compost pit': 'compost_pit',
+    burned: 'garbage_others',
+    'hh w/ smoker': 'household_smoker',
+    'hh w/ non-smoker': 'household_nonsmoker',
+    'ch. nl father': 'father_re',
+    'sari-sari salt': 'selling_iodized_sari',
+    'grocery salt': 'selling_iodized_grocery',
+    bakery: 'establishments_bakery',
+    carenderia: 'establishments_carenderia',
+    restaurant: 'establishments_restaurant',
+    hotel: 'establishments_hotel',
+  },
   residents: {
     purok: 'purok',
     head: 'household_head',
@@ -71,6 +113,8 @@ const IMPORT_COLUMN_ALIASES = {
     purok: 'purok',
     nanay: 'mother_name',
     bata: 'child_name',
+    'date of visit': 'visit_date',
+    dateofvisit: 'visit_date',
     '1 linggo': 'feeding_1_week',
     '1 buwan': 'feeding_1_month',
     '2 buwan': 'feeding_2_month',
@@ -82,6 +126,8 @@ const IMPORT_COLUMN_ALIASES = {
     '8 buwan': 'feeding_8_month',
   },
   pregnantwoman: {
+    'date of registration': 'date_of_registration',
+    dateofregistration: 'date_of_registration',
     'date reg': 'date_of_registration',
     fsn: 'family_serial_number',
     last: 'last_name',
@@ -103,6 +149,8 @@ const IMPORT_COLUMN_ALIASES = {
     'amount of tabs': 'iron_folic_acid',
   },
   lactatingwoman: {
+    'date of registration': 'date_of_registration',
+    dateofregistration: 'date_of_registration',
     'date reg': 'date_of_registration',
     fsn: 'family_serial_number',
     last: 'last_name',
@@ -149,6 +197,110 @@ const IMPORT_COLUMN_ALIASES = {
   },
 };
 
+const ENVIRONMENTAL_BOOLEAN_FIELDS = new Set([
+  'toilet_sanitary',
+  'toilet_not_sanitary',
+  'toilet_communal',
+  'toilet_none',
+  'without_potable_water',
+  'electricity_owned',
+  'electricity_connected',
+  'has_veg_garden',
+  'has_herbal_garden',
+  'has_backyard_poultry',
+  'has_swine',
+  'has_fish_pond',
+  'uses_iodized_salt',
+  'has_malunggay_tree',
+  'compost_pit',
+  'garbage_collect',
+  'garbage_others',
+  'household_smoker',
+  'household_nonsmoker',
+  'father_re',
+  'selling_iodized_sari',
+  'selling_iodized_grocery',
+  'establishments_bakery',
+  'establishments_carenderia',
+  'establishments_restaurant',
+  'establishments_hotel',
+]);
+
+const IMPORT_DATE_FIELDS = new Set([
+  'visit_date',
+  'date_of_registration',
+  'date_delivered',
+  'birthday',
+  'lmp',
+  'expected_date_of_delivery',
+  'dob',
+  'dow',
+  'mother_birthday',
+]);
+
+const REQUIRED_IMPORT_DATE_FIELDS = {
+  residents: [['visit_date', 'Last Visit']],
+  environmental: [['visit_date', 'Date of Visit']],
+  infantfeeding: [['visit_date', 'Date of Visit']],
+  pregnantwoman: [
+    ['date_of_registration', 'Date Reg'],
+    ['birthday', 'Birthday'],
+    ['lmp', 'LMP'],
+    ['expected_date_of_delivery', 'EDD'],
+  ],
+  lactatingwoman: [
+    ['date_of_registration', 'Date Reg'],
+    ['birthday', 'Birthday'],
+    ['date_delivered', 'Date Delivered'],
+  ],
+  monthlynatal: [
+    ['mother_birthday', 'Mother Birthday'],
+    ['dob', 'DOB'],
+    ['dow', 'DOW'],
+  ],
+};
+
+const isCheckedExcelValue = (value) =>
+  ['✓', '✔', 'true', 'yes', '1'].includes(String(value).trim().toLowerCase());
+
+function normalizeImportedExcelDate(value) {
+  const text = String(value ?? '').trim();
+  if (!text || ['—', '–', '-', 'n/a', 'na'].includes(text.toLowerCase())) return '';
+
+  const toIsoDate = (year, month, day) => {
+    const date = new Date(Number(year), Number(month) - 1, Number(day));
+    if (
+      date.getFullYear() !== Number(year) ||
+      date.getMonth() !== Number(month) - 1 ||
+      date.getDate() !== Number(day)
+    ) return '';
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+  const yearFirst = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (yearFirst) return toIsoDate(yearFirst[1], yearFirst[2], yearFirst[3]);
+
+  const monthFirst = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (monthFirst) {
+    const [, first, second, year] = monthFirst;
+    return Number(first) > 12
+      ? toIsoDate(year, second, first)
+      : toIsoDate(year, first, second);
+  }
+
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return toIsoDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
+}
+
+export function getMissingRequiredImportDates(rows, category) {
+  const requiredFields = REQUIRED_IMPORT_DATE_FIELDS[category] || [];
+  return rows.flatMap((row, index) =>
+    requiredFields
+      .filter(([field]) => !row[field])
+      .map(([, label]) => ({ rowNumber: index + 2, label }))
+  );
+}
+
 export function detectImportedRecordCategory(rows) {
   const fields = new Set(
     rows.flatMap((row) =>
@@ -171,8 +323,10 @@ export function detectImportedRecordCategory(rows) {
   if (hasAny('birthweight', 'weightkg', 'wa') && hasAny('dow', 'dateofweighing')) {
     return 'monthlynatal';
   }
-  if (hasAny('totalhh', 'totalhouseholds', 'malecount') &&
-    hasAny('totalfamilies', 'femalecount')) {
+  if (hasAny('totalhh', 'totalhouseholds') &&
+    hasAny('totalfamilies') &&
+    hasAny('malecount', 'male') &&
+    hasAny('femalecount', 'female')) {
     return 'environmental';
   }
   return null;
@@ -279,14 +433,23 @@ export function exportTableToExcel(headers, rows, fileName) {
 export function normalizeImportedRecordHeaders(rows, category) {
   const aliases = IMPORT_COLUMN_ALIASES[category] || {};
   const ignoredColumns = new Set(['no', 'status']);
-  return rows.map((row) =>
-    Object.fromEntries(
+  return rows.map((row) => {
+    const normalized = Object.fromEntries(
       Object.entries(row).flatMap(([key, value]) => {
         const normalizedLabel = String(key).replace(/^\uFEFF/, '').trim().toLowerCase();
         if (ignoredColumns.has(normalizedLabel)) return [];
         const field = aliases[normalizedLabel] || key;
+        if (IMPORT_DATE_FIELDS.has(field)) {
+          return [[field, normalizeImportedExcelDate(value)]];
+        }
+        if (category === 'environmental' && field.startsWith('water_level_')) {
+          return [[field, isCheckedExcelValue(value)]];
+        }
         if (field === 'purok' && value && !/^purok\b/i.test(String(value).trim())) {
           return [[field, `Purok ${String(value).trim()}`]];
+        }
+        if (category === 'environmental' && ENVIRONMENTAL_BOOLEAN_FIELDS.has(field)) {
+          return [[field, isCheckedExcelValue(value)]];
         }
         if (category === 'monthlynatal' && field === 'sex') {
           const normalizedSex = String(value).trim().toLowerCase();
@@ -309,8 +472,16 @@ export function normalizeImportedRecordHeaders(rows, category) {
         }
         return [[field, value]];
       })
-    )
-  );
+    );
+    if (category === 'environmental') {
+      const waterSourceLevel = ['i', 'ii', 'iii'].find((level) =>
+        normalized[`water_level_${level}`]
+      );
+      if (waterSourceLevel) normalized.water_source = `Level ${waterSourceLevel.toUpperCase()}`;
+      else if (normalized.without_potable_water) normalized.water_source = 'Without potable water source';
+    }
+    return normalized;
+  });
 }
 
 export async function readRecordsFromExcel(file) {

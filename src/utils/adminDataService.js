@@ -14,6 +14,7 @@ import {
   toAdminResidents,
 } from './bnsStorage';
 import { DEFAULT_MONTHLY_REPORT_LINES, mergeMonthlyReportLines } from './monthlyReportTemplate';
+import { removeImportedExcelDuplicates } from './recordDuplicates.js';
 
 const PAGE_SIZE = 1000;
 const MONTHLY_REPORT_TABLE = 'monthly_report';
@@ -170,7 +171,7 @@ function cacheSharedRecords(category, remoteRecords) {
     if (photo) remoteById.set(String(localRecord.id), { ...remoteRecord, photo_url: photo });
   });
 
-  const records = Array.from(remoteById.values());
+  const records = removeImportedExcelDuplicates(category, Array.from(remoteById.values()));
   setRecords(key, records);
   return records;
 }
@@ -269,7 +270,11 @@ export function applyAdminRealtimeRecordChange(category, eventType, row) {
     )) return true;
     nextRecords[existingIndex] = mergedRecord;
   }
-  setRecords(key, nextRecords, { operation: 'realtime-upsert', record: remoteRecord });
+  setRecords(
+    key,
+    removeImportedExcelDuplicates(category, nextRecords),
+    { operation: 'realtime-upsert', record: remoteRecord }
+  );
   return true;
 }
 

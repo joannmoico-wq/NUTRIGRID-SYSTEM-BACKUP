@@ -222,6 +222,7 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
           </div>
           <CancelConfirmationButton
             type="button"
+            hasData={Boolean(fullName.trim() || email.trim() || contactNumber.trim())}
             onConfirm={onClose}
             disabled={busy}
             aria-label="Close"
@@ -331,6 +332,7 @@ function CreateBhwModal({ darkMode, onClose, onCreated }) {
           <div className="flex justify-end gap-2 border-t pt-4" style={{ borderColor: darkMode ? '#333348' : '#F0EAF5' }}>
             <CancelConfirmationButton
               type="button"
+              hasData={Boolean(fullName.trim() || email.trim() || contactNumber.trim())}
               onConfirm={onClose}
               disabled={busy}
               className={`rounded-xl px-5 py-2.5 text-sm font-semibold ${

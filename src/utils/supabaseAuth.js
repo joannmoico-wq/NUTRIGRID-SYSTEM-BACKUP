@@ -110,7 +110,9 @@ export async function signInWithSupabase({ contact, password }) {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     throw new Error(
-      error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message
+      error.message === 'Invalid login credentials'
+        ? "Supabase could not sign in with these credentials. Use the BHW email address (not the generated username) and confirm the account exists in this app's Supabase project."
+        : error.message
     );
   }
 

@@ -883,6 +883,7 @@ const RecordsList = ({
     const environmentalColumns = [
       ['syncStatus', 'Status'],
       ['purok', 'Purok'],
+      ['visitDate', 'Date of Visit'],
       ['totalHH', 'Total HH'], ['totalFamilies', 'Total Families'], ['maleCount', 'Male'],
       ['femaleCount', 'Female'], ['totalPopulation', 'Total Population'], ['hhWithOccupation', 'Occupation'],
       ['toiletVS', 'WS'], ['toiletOP', 'OP'], ['toiletCommunal', 'Communal'],

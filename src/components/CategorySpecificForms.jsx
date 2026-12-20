@@ -374,10 +374,21 @@ function validateCompleteForm(event) {
     return false;
   }
 
-  form.classList.remove('show-validation-errors');
-  Array.from(form.elements).forEach((control) => {
+  const controls = Array.from(form.elements);
+  controls.forEach((control) => {
     if (typeof control.setCustomValidity === 'function') control.setCustomValidity('');
   });
+  const invalidControl = controls.find((control) =>
+    control.willValidate && !control.validity.valid
+  );
+  if (invalidControl) {
+    form.classList.add('show-validation-errors');
+    invalidControl.focus();
+    invalidControl.reportValidity();
+    return false;
+  }
+
+  form.classList.remove('show-validation-errors');
   return true;
 }
 
