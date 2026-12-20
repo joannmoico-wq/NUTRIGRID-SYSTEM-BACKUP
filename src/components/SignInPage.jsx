@@ -76,21 +76,21 @@ const ACCOUNT_STYLES = `
 .account-header { text-align: center; }
 .account-header h1 { color: #21102e; font-size: 30px; line-height: 1.25; font-weight: 800; margin: 0 0 26px; text-transform: uppercase; }
 .account-form { display: flex; flex-direction: column; gap: 18px; }
-.account-field label { display: block; font-size: 16px; font-weight: 600; margin: 0 0 9px 3px; }
+.account-field label { display: block; font-size: 15px; font-weight: 700; margin: 0 0 9px 3px; text-transform: uppercase; }
 .account-input-wrap { position: relative; }
 .account-icon-wrap { position: relative; }
-.account-field-icon { position: absolute; left: 19px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: #858494; pointer-events: none; }
-.account-input { width: 100%; height: 62px; border: 1px solid #e9c5d9; background: #fff1f8; border-radius: 16px; padding: 0 20px; color: var(--foreground); font-family: inherit; font-size: 16px; outline: none; transition: border-color 150ms, box-shadow 150ms; }
+.account-field-icon { position: absolute; left: 20px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: #858494; pointer-events: none; }
+.account-input { width: 100%; height: 56px; border: 1px solid transparent; background: #ffe4f0; border-radius: 9999px; padding: 0 20px; color: var(--foreground); font-family: inherit; font-size: 16px; outline: none; transition: border-color 150ms, box-shadow 150ms; }
 .account-input.account-input-with-icon { padding-left: 54px; }
-.account-input::placeholder { color: #888697; text-transform: none; }
-.account-input:focus { border-color: #dc4a9b; background: #fff7fb; box-shadow: 0 0 0 3px rgba(220, 74, 155, .14); }
+.account-input::placeholder { color: #888697; text-transform: uppercase; }
+.account-input:focus { border-color: #dc4a9b; background: #ffeaf4; box-shadow: 0 0 0 3px rgba(220, 74, 155, .14); }
 .account-input:-webkit-autofill,
 .account-input:-webkit-autofill:hover,
 .account-input:-webkit-autofill:focus,
-.account-input:-webkit-autofill:active { -webkit-box-shadow: 0 0 0 1000px #fff1f8 inset !important; -webkit-text-fill-color: var(--foreground) !important; caret-color: var(--foreground); }
+.account-input:-webkit-autofill:active { -webkit-box-shadow: 0 0 0 1000px #ffe4f0 inset !important; -webkit-text-fill-color: var(--foreground) !important; caret-color: var(--foreground); }
 .account-input[aria-invalid="true"] { border-color: var(--destructive); }
 .account-password { padding-right: 58px; }
-.account-reveal { position: absolute; right: 9px; top: 9px; height: 44px; width: 44px; padding: 0; border-radius: 50%; color: #858494; background: transparent; }
+.account-reveal { position: absolute; right: 8px; top: 8px; height: 38px; width: 38px; padding: 0; border-radius: 50%; color: #858494; background: transparent; }
 .account-reveal:hover { color: var(--foreground); background: #fff0f8; }
 .account-submit { border-radius: 32px; min-height: 62px; width: 100%; background: linear-gradient(110deg, #401a36, #58203f); color: var(--primary-foreground); font-size: 17px; font-weight: 700; text-transform: none; box-shadow: 0 8px 18px rgba(64, 26, 54, .16); }
 .account-submit:hover { background: linear-gradient(110deg, #562047, #702653); }
@@ -234,7 +234,7 @@ function SignInPage({ onSignIn, timeoutMessage = '' }) {
           )}
           <form className="account-form" onSubmit={submit} noValidate>
             <div className="account-field">
-              <label htmlFor="contact">Email</label>
+              <label htmlFor="contact">Email address</label>
               <div className="account-icon-wrap">
                 <Mail className="account-field-icon" aria-hidden="true" />
                 <input
